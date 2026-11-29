@@ -25,13 +25,13 @@
                 </LinearLayout>
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="7dp" android:layout_marginBottom="8dp">
-                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card_mint" android:layout_weight="1" android:padding="14dp">
+                <LinearLayout android:id="@+id/btnMealDone" android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card_mint" android:layout_weight="1" android:padding="14dp">
                     <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_check" android:tint="@color/mc_primary" android:contentDescription="check" android:layout_marginEnd="8dp" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="식사 완료" android:textColor="@color/mc_text" android:textSize="14sp" android:textStyle="bold" android:layout_marginTop="6dp" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="식사를 마쳤어요" android:textColor="@color/mc_muted" android:textSize="11sp" android:layout_marginTop="3dp" />
                 </LinearLayout>
                 <Space android:layout_width="10dp" android:layout_height="1dp" />
-                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:layout_weight="1" android:padding="14dp">
+                <LinearLayout android:id="@+id/btnMealSkip" android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:layout_weight="1" android:padding="14dp">
                     <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_clock" android:tint="@color/mc_primary" android:contentDescription="clock" android:layout_marginEnd="8dp" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="결식" android:textColor="@color/mc_text" android:textSize="14sp" android:textStyle="bold" android:layout_marginTop="6dp" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="식사를 거르셨어요" android:textColor="@color/mc_muted" android:textSize="11sp" android:layout_marginTop="3dp" />
@@ -82,7 +82,7 @@
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="8dp" android:layout_marginBottom="10dp">
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="오늘의 복약 일정" android:textColor="@color/mc_text" android:textSize="16sp" android:textStyle="bold" android:layout_weight="1" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="복약 관리 ›" android:textColor="@color/mc_primary" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/btnGoMedication" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="복약 관리 ›" android:textColor="@color/mc_primary" android:textSize="11sp" android:textStyle="bold" />
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:layout_marginTop="0dp" android:layout_marginBottom="8dp" android:padding="12dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
@@ -142,7 +142,7 @@
             <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_home" android:tint="@color/mc_primary" android:contentDescription="home" android:layout_marginEnd="0dp" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="홈" android:textColor="@color/mc_primary" android:textSize="10sp" android:textStyle="bold" android:layout_marginTop="4dp" android:gravity="center" />
         </LinearLayout>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:layout_weight="1" android:padding="4dp">
+        <LinearLayout android:id="@+id/navMedication" android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center" android:layout_weight="1" android:padding="4dp">
             <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_pill" android:tint="@color/mc_gray" android:contentDescription="pill" android:layout_marginEnd="0dp" />
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="복약 관리" android:textColor="@color/mc_muted" android:textSize="10sp" android:layout_marginTop="4dp" android:gravity="center" />
         </LinearLayout>

@@ -42,6 +42,12 @@ public class PatientHomeActivity extends AppCompatActivity {
                 startActivity(new Intent(this, InviteCodeActivity.class)));
         findViewById(R.id.btnLogout).setOnClickListener(v -> AuthRouter.logout(this));
 
+        // 복약 관리 화면 연결
+        findViewById(R.id.btnGoMedication).setOnClickListener(v -> openMedication(null));
+        findViewById(R.id.navMedication).setOnClickListener(v -> openMedication(null));
+        findViewById(R.id.btnMealDone).setOnClickListener(v -> openMedication("done"));
+        findViewById(R.id.btnMealSkip).setOnClickListener(v -> openMedication("skip"));
+
         users.getNickname(uid).addOnSuccessListener(name ->
                 tvWelcome.setText(name + " 환자님"));
     }
@@ -67,5 +73,12 @@ public class PatientHomeActivity extends AppCompatActivity {
                         tvGuardians.setText(String.join(", ", names) + " · 기록을 공유하고 있습니다.");
                     });
                 });
+    }
+
+    // mealAction: "done"(식사 완료), "skip"(결식), null(그냥 이동)
+    private void openMedication(String mealAction) {
+        Intent intent = new Intent(this, MedicationManagementActivity.class);
+        if (mealAction != null) intent.putExtra("mealAction", mealAction);
+        startActivity(intent);
     }
 }
