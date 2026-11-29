@@ -1,16 +1,9 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     id("com.google.gms.google-services")
 }
 
-val mfdsApiKey = Properties().apply {
-    val propertiesFile = rootProject.file("local.properties")
-    if (propertiesFile.isFile) {
-        propertiesFile.inputStream().use { load(it) }
-    }
-}.getProperty("MFDS_API_KEY", "").trim()
+val mfdsApiKey = providers.gradleProperty("MFDS_API_KEY").get().trim()
 val mfdsApiKeyLiteral = "\"${mfdsApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 android {
