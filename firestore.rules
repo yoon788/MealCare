@@ -1,0 +1,347 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // MealCare 기본 데이터베이스 전체 규칙. 아래에 허용되지 않은 요청은 거부됩니다.
+    function member(uid, role) {
+      let user = get(/databases/$(database)/documents/users/$(uid)).data;
+      return user.status == 'active' && user.role == role;
+    }
+    function actor(role) {
+      return request.auth != null && member(request.auth.uid, role);
+    }
+    function activeAccount() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+    function validPermissions(p) {
+      return p.keys().hasOnly(['readMeals', 'readMedications', 'recordMedication'])
+        && p.readMeals is bool && p.readMedications is bool && p.recordMedication is bool
+        && (!p.recordMedication || p.readMedications);
+    }
+    function changedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+    function self(uid) { return request.auth != null && request.auth.uid == uid; }
+    function patientOwner(uid) { return self(uid) && actor('patient'); }
+    function pairId(patient, caregiver) {
+      // Firebase Auth가 발급한 두 UID로 Android의 FirestoreIds.pair와 같은 키를 만듭니다.
+      return hashing.sha256('["' + patient + '","' + caregiver + '"]').toHexString().lower();
+    }
+    function linkFor(patient, caregiver) {
+      let pair = pairId(patient, caregiver);
+      let lookup = /databases/$(database)/documents/careLinkRefs/$(pair);
+      let direct = /databases/$(database)/documents/careLinks/$(pair);
+      let id = !exists(direct) && exists(lookup) ? get(lookup).data.linkId : pair;
+      return get(/databases/$(database)/documents/careLinks/$(id)).data;
+    }
+    function linked(link, patient, caregiver) {
+      return link.patientUid == patient && link.caregiverUid == caregiver && link.status == 'active';
+    }
+    function grant(patient, permission) {
+      let link = linkFor(patient, request.auth.uid);
+      return actor('caregiver') && member(patient, 'patient') && linked(link, patient, request.auth.uid)
+        && link.permissions[permission] == true;
+    }
+    function linkedViewer(uid) {
+      let viewer = request.auth.uid;
+      return actor('patient') ? linked(linkFor(viewer, uid), viewer, uid)
+          : actor('caregiver') && linked(linkFor(uid, viewer), uid, viewer);
+    }
+
+    // 예전 자동 ID 연결만 사용하는 주소록. 권한은 매 요청마다 실제 연결에서 읽습니다.
+    match /careLinkRefs/{pair} {
+      function validRef() {
+        let d = request.resource.data;
+        let link = get(/databases/$(database)/documents/careLinks/$(d.linkId)).data;
+        return d.keys().hasOnly(['linkId']) && d.linkId != pair && link.status == 'active'
+          && pair == pairId(link.patientUid, link.caregiverUid)
+          && (self(link.patientUid) || self(link.caregiverUid));
+      }
+      allow create: if validRef();
+      allow update: if request.resource.data == resource.data && validRef();
+    }
+    match /users/{uid} {
+      function signup() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['role','status','createdAt','updatedAt'])
+          && d.role in ['patient','caregiver'] && d.status == 'active'
+          && d.createdAt == request.time && d.updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/publicProfiles/$(uid));
+      }
+      function upgradeLegacy() {
+        let old = resource.data;
+        let next = request.resource.data;
+        return (old.role == 'guardian' || ('name' in old && (!('status' in old) || !('updatedAt' in old))))
+          && old.createdAt is timestamp && changedOnly(['role','status','updatedAt'])
+          && next.role in ['patient','caregiver'] && next.role == (old.role == 'guardian' ? 'caregiver' : old.role)
+          && next.status == old.get('status', 'active') && next.updatedAt == request.time;
+      }
+      allow get: if self(uid);
+      allow create: if self(uid) && signup();
+      allow update: if self(uid) && upgradeLegacy();
+    }
+    match /publicProfiles/{uid} {
+      function validName() {
+        let d = request.resource.data;
+        return d.nickname is string && d.nickname.matches('(?s).*[^\\s].*')
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.status == 'active'
+          && (d.keys().hasOnly(['nickname']) || (d.keys().hasOnly(['nickname','linkedOnly'])
+            && d.linkedOnly == true
+            && d.nickname == get(/databases/$(database)/documents/users/$(uid)).data.name));
+      }
+      allow get: if self(uid) || (activeAccount() &&
+          (resource == null || !resource.data.get('linkedOnly', false) || linkedViewer(uid)));
+      allow create: if self(uid) && validName();
+    }
+    // 기존 연결 확인 화면은 로그인 전에도 이 고정 문서 하나만 읽습니다.
+    match /connection_test/ping { allow get: if true; }
+    match /drugs/{drugId} {
+      function manualDrug() {
+        let d = request.resource.data;
+        let metadata = ['companyName','ingredients','materialNameRaw','prescriptionType','therapeuticClass',
+                        'storageMethod','shelfLife','packagingUnit','sourceItemId'];
+        return d.keys().hasOnly(metadata.concat(['drugId','productName','source','catalogStatus','createdAt','updatedAt']))
+          && d.drugId == drugId && d.source == 'manual' && d.catalogStatus == 'active'
+          && d.productName is string && d.productName.size() > 0 && d.createdAt is timestamp && d.updatedAt is timestamp
+          && d.get('sourceItemId', null) == null && d.get('ingredients', null) == null
+          && d.get('companyName', null) == null && d.get('materialNameRaw', null) == null
+          && d.get('prescriptionType', null) == null && d.get('therapeuticClass', null) == null
+          && d.get('storageMethod', null) == null && d.get('shelfLife', null) == null && d.get('packagingUnit', null) == null;
+      }
+      allow get: if activeAccount();
+      allow create: if actor('patient') && manualDrug();
+    }
+    function attempted(id) {
+      let attempt = get(/databases/$(database)/documents/inviteAttempts/$(request.auth.uid)).data;
+      return attempt.inviteId == id && attempt.resetAt > request.time;
+    }
+    match /inviteAttempts/{uid} {
+      function own() { return request.auth != null && uid == request.auth.uid && activeAccount(); }
+      function nextAttempt() {
+        let old = resource.data;
+        let next = request.resource.data;
+        let inWindow = old.get('resetAt', timestamp.date(1970, 1, 1)) > request.time;
+        return actor('caregiver') && changedOnly(['count', 'resetAt', 'inviteId'])
+          && next.inviteId.matches('([0-9a-f]{64}|invalid)') && next.count is int
+          && next.checkedAt > request.time - duration.value(1, 'm')
+          && (inWindow
+              ? next.count == old.count + 1 && next.count <= 5 && next.resetAt == old.resetAt
+              : next.count == 1 && next.resetAt == next.checkedAt + duration.value(10, 'm')
+                && next.checkedAt >= old.get('resetAt', timestamp.date(1970, 1, 1)));
+      }
+      allow get: if own();
+      allow create: if own() && request.resource.data.keys().hasOnly(['checkedAt'])
+        && request.resource.data.checkedAt == request.time;
+      allow update: if own() && ((changedOnly(['checkedAt']) && request.resource.data.checkedAt == request.time) || nextAttempt());
+    }
+
+    match /invites/{id} {
+      function issue() {
+        let next = request.resource.data;
+        let clock = get(/databases/$(database)/documents/inviteAttempts/$(request.auth.uid)).data.checkedAt;
+        return actor('patient') && next.patientUid == request.auth.uid && next.inviteId == id
+          && id.matches('[a-f0-9]{64}') && next.status == 'active' && validPermissions(next.permissions)
+          && next.keys().hasOnly(['inviteId','patientUid','permissions','status','createdAt','expiresAt','patientName'])
+          && (!('patientName' in next) || next.patientName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name)
+          && next.createdAt == clock && clock > request.time - duration.value(1, 'm')
+          && next.expiresAt == clock + duration.value(10, 'm');
+      }
+      function consume() {
+        let next = request.resource.data;
+        let linkPath = /databases/$(database)/documents/careLinks/$(next.linkId);
+        let after = getAfter(linkPath).data;
+        return actor('caregiver') && member(resource.data.patientUid, 'patient') && attempted(id)
+          && resource.data.status == 'active' && resource.data.expiresAt > request.time
+          && next.status == 'used' && next.usedAt == request.time && next.usedByUid == request.auth.uid
+          && changedOnly(['status','usedAt','usedByUid','linkId'])
+          && (!exists(linkPath) || get(linkPath).data.status == 'revoked')
+          && after.status == 'active' && after.inviteId == id && after.patientUid == resource.data.patientUid
+          && after.caregiverUid == request.auth.uid && after.permissions == resource.data.permissions;
+      }
+      allow get: if (actor('patient') && (resource == null || resource.data.patientUid == request.auth.uid))
+        || (actor('caregiver') && attempted(id) && (resource == null ||
+            (member(resource.data.patientUid, 'patient') && ((resource.data.status == 'active' && resource.data.expiresAt > request.time)
+              || (resource.data.status == 'used' && resource.data.usedByUid == request.auth.uid)))));
+      allow create: if issue();
+      allow update: if (actor('patient') && resource.data.patientUid == request.auth.uid
+          && resource.data.status == 'active' && request.resource.data.status == 'revoked'
+          && request.resource.data.revokedAt == request.time && changedOnly(['status','revokedAt'])) || consume();
+    }
+
+    match /careLinks/{linkId} {
+      function participant(link) {
+        return request.auth != null && (link.patientUid == request.auth.uid || link.caregiverUid == request.auth.uid);
+      }
+      function fromInvitation() {
+        let next = request.resource.data;
+        let path = /databases/$(database)/documents/invites/$(next.inviteId);
+        let before = get(path).data;
+        let after = getAfter(path).data;
+        return actor('caregiver') && next.caregiverUid == request.auth.uid && next.patientUid != request.auth.uid
+          && next.linkId == linkId && next.updatedAt == request.time && next.status == 'active'
+          && before.status == 'active' && before.expiresAt > request.time && next.patientUid == before.patientUid
+          && next.permissions == before.permissions && validPermissions(next.permissions)
+          && after.status == 'used' && after.usedByUid == request.auth.uid && after.linkId == linkId && after.usedAt == request.time;
+      }
+      function recordedHistory() {
+        let path = /databases/$(database)/documents/careLinks/$(linkId)/history/$(request.resource.data.historyId);
+        return !exists(path) && existsAfter(path);
+      }
+      function editLink() {
+        let next = request.resource.data;
+        let old = resource.data;
+        return old.status == 'active' && participant(old) && next.updatedAt == request.time && recordedHistory()
+          && ((request.auth.uid == old.patientUid && actor('patient') && next.permissions != old.permissions
+              && validPermissions(next.permissions) && changedOnly(['permissions','updatedAt','historyId']))
+            || (actor(request.auth.uid == old.patientUid ? 'patient' : 'caregiver') && next.status == 'revoked'
+              && next.revokedAt == request.time && next.revokedByUid == request.auth.uid
+              && changedOnly(['status','updatedAt','revokedAt','revokedByUid','historyId'])));
+      }
+      allow get: if activeAccount() && ((resource == null && actor('caregiver')) || participant(resource.data));
+      allow list: if activeAccount() && participant(resource.data);
+      allow create: if fromInvitation() && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(['linkId','patientUid','caregiverUid','inviteId','permissions','status','createdAt','updatedAt'])
+        && linkId == pairId(request.resource.data.patientUid, request.auth.uid)
+        && !exists(/databases/$(database)/documents/careLinkRefs/$(linkId));
+      allow update: if editLink() || (resource.data.status == 'revoked' && fromInvitation() && recordedHistory()
+        && resource.data.patientUid == request.resource.data.patientUid && resource.data.caregiverUid == request.auth.uid
+        && request.resource.data.historyId == request.resource.data.inviteId
+        && !request.resource.data.keys().hasAny(['revokedAt','revokedByUid'])
+        && changedOnly(['linkId','inviteId','permissions','status','updatedAt','historyId','revokedAt','revokedByUid']));
+      match /history/{historyId} {
+        function snapshotOfChange() {
+          let path = /databases/$(database)/documents/careLinks/$(linkId);
+          let old = get(path).data;
+          let next = getAfter(path).data;
+          let saved = request.resource.data;
+          return participant(old) && next != old && next.historyId == historyId
+            && (old.status == 'revoked' ? saved == old :
+              saved.diff(old).affectedKeys().hasOnly(['action','changedByUid','changedAt','changes'])
+              && saved.changedByUid == request.auth.uid && saved.changedAt == request.time
+              && (next.status == 'revoked'
+                ? saved.action == 'revoked' && saved.changes == {'status':'revoked','revokedAt':request.time,'revokedByUid':request.auth.uid}
+                : saved.action == 'permissionsUpdated' && saved.changes == {'permissions':next.permissions}));
+        }
+        allow create: if snapshotOfChange();
+      }
+    }
+
+    match /patients/{patient}/{kind}/{id} {
+      function medPlan() { return kind == 'medicationPlans'; }
+      function mealPlan() { return kind == 'mealPlans'; }
+      function medRecord() { return kind == 'medicationRecords'; }
+      function mealRecord() { return kind == 'mealRecords'; }
+      function owner() { return patientOwner(patient); }
+      function mayRead(getById) {
+        return owner() || ((medPlan() || medRecord()) && grant(patient, 'readMedications'))
+          || (mealRecord() && grant(patient, 'readMeals'))
+          || (mealPlan() && (grant(patient, 'readMeals') || (getById && grant(patient, 'readMedications'))));
+      }
+      function mayRecord() {
+        return owner() || (medRecord() && grant(patient, 'recordMedication') && grant(patient, 'readMedications'));
+      }
+      function rootPath() { return /databases/$(database)/documents/patients/$(patient)/$(kind)/$(id); }
+      function planCreate() {
+        let d = request.resource.data;
+        return d.patientUid == patient && d.version == 1 && d.status == 'active'
+          && d.createdAt is timestamp && d.updatedAt is timestamp && d.reminderSettings is map
+          && d.startDate is string && d.timeZone is string
+          && (medPlan() ? d.planId == id && d.doseSlots is list && d.doseSlots.size() > 0
+              && (d.get('sourceItemId', null) is string || d.get('drugId', null) is string)
+            : d.mealPlanId == id && d.mealType is string && d.mealName is string
+              && d.weeklySchedule is list && d.weeklySchedule.size() > 0);
+      }
+      // 계획 중단도 버전을 올리는 수정입니다. 이력에는 현재 원본을 정확히 복사해야 합니다.
+      function planUpdate() {
+        let before = resource.data;
+        let next = request.resource.data;
+        let version = before.get('version', 0);
+        let archive = /databases/$(database)/documents/patients/$(patient)/$(kind)/$(id)/versions/$(string(version));
+        let schedule = ['startDate','endDate','timeZone','reminderSettings','status','updatedAt','version'];
+        return before.status != 'stopped' && next.status in ['active','paused','stopped']
+          && changedOnly(schedule.concat(medPlan() ? ['doseSlots'] : ['mealType','mealName','weeklySchedule']))
+          && next.version == version + 1 && next.updatedAt == request.time
+          && !exists(archive) && existsAfter(archive);
+      }
+      function legacyDose(d) {
+        return medRecord() && id == d.planId + '_' + d.slotId + '_' + d.scheduleDate;
+      }
+      function validResult(d) {
+        let actual = d.get(medRecord() ? 'takenAt' : 'completedAt', null);
+        let complete = medRecord() ? 'taken' : 'completed';
+        return d.status in [complete, medRecord() ? 'notTaken' : 'skipped', 'voided']
+          && (actual == null || (d.status == complete && actual is timestamp))
+          && (d.get('note', null) == null || d.note is string);
+      }
+      function recordCreate() {
+        let d = request.resource.data;
+        let planType = medRecord() ? 'medicationPlans' : 'mealPlans';
+        let plan = d[medRecord() ? 'planId' : 'mealPlanId'];
+        let common = ['recordId','patientUid','scheduleDate','timeZone','scheduledAt','planVersion','status','revision',
+                      'createdByUid','updatedByUid','createdAt','updatedAt','note'];
+        return d.keys().hasOnly(common.concat(medRecord() ? ['planId','slotId','doseSnapshot','takenAt']
+                                                       : ['mealPlanId','mealSnapshot','completedAt']))
+          && d.patientUid == patient && d.recordId == id && d.revision == 1 && d.planVersion is int
+          && d.createdByUid == request.auth.uid && d.updatedByUid == request.auth.uid && d.timeZone is string
+          && d.scheduleDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.scheduledAt is timestamp
+          && validResult(d) && d.status != 'voided'
+          && (medRecord() ? d.doseSnapshot is map && d.slotId is string : d.mealSnapshot is map)
+          && exists(/databases/$(database)/documents/patients/$(patient)/$(planType)/$(plan))
+          && ((id.matches('r-[A-Za-z0-9_-]{43}') && d.createdAt == request.time && d.updatedAt == request.time)
+              || (self(patient) && legacyDose(d) && d.createdAt is timestamp && d.updatedAt is timestamp));
+      }
+      function recordUpdate() {
+        let old = resource.data;
+        let next = request.resource.data;
+        let archive = /databases/$(database)/documents/patients/$(patient)/$(kind)/$(id)/revisions/$(string(old.revision));
+        return (self(patient) || old.createdByUid == request.auth.uid)
+          && next.updatedByUid == request.auth.uid && next.revision == old.revision + 1
+          && changedOnly(['status','note','updatedByUid','updatedAt','revision',medRecord() ? 'takenAt' : 'completedAt'])
+          && validResult(next)
+          && ((next.updatedAt == request.time && !exists(archive) && existsAfter(archive))
+            || (self(patient) && legacyDose(old) && next.status == 'taken' && next.takenAt is timestamp
+              && next.updatedAt is timestamp && next.get('note', null) == old.get('note', null)));
+      }
+      allow get: if (medPlan() || mealPlan() || medRecord() || mealRecord()) && mayRead(true);
+      allow list: if (medPlan() || mealPlan() || medRecord() || mealRecord()) && mayRead(false);
+      allow create: if ((medPlan() || mealPlan()) && owner() && planCreate())
+        || ((medRecord() || mealRecord()) && mayRecord() && recordCreate());
+      allow update: if ((medPlan() || mealPlan()) && owner() && planUpdate())
+        || ((medRecord() || mealRecord()) && mayRecord() && recordUpdate());
+
+      match /versions/{version} {
+        function snapshot() {
+          let old = get(rootPath()).data;
+          return version == string(old.get('version', 0)) && getAfter(rootPath()).data.version == old.get('version', 0) + 1
+            && request.resource.data.diff(old).affectedKeys().hasOnly(['supersededAt'])
+            && request.resource.data.supersededAt == request.time;
+        }
+        allow read: if (medPlan() || mealPlan()) && mayRead(true);
+        allow create: if (medPlan() || mealPlan()) && owner() && snapshot();
+      }
+      match /revisions/{revision} {
+        function snapshot() {
+          let old = get(rootPath()).data;
+          return revision == string(old.revision) && getAfter(rootPath()).data.revision == old.revision + 1
+            && (self(patient) || old.createdByUid == request.auth.uid)
+            && request.resource.data.diff(old).affectedKeys().hasOnly(['supersededAt','supersededByUid'])
+            && request.resource.data.supersededAt == request.time && request.resource.data.supersededByUid == request.auth.uid;
+        }
+        allow read: if (medRecord() || mealRecord()) && mayRead(true);
+        allow create: if (medRecord() || mealRecord()) && mayRecord() && snapshot();
+      }
+    }
+    match /posts/{postId} {
+      allow get: if activeAccount() && (resource == null || resource.data.status == 'published');
+      allow list: if activeAccount() && resource.data.status == 'published';
+      allow create: if activeAccount() && request.resource.data.keys().hasOnly(
+          ['postId','authorUid','category','title','body','status','commentCount','createdAt','updatedAt'])
+        && request.resource.data.postId == postId && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.category in ['healthInfo','mealStory','medicationExperience','lifeTip','freeTalk']
+        && request.resource.data.title is string && request.resource.data.title.matches('(?s).*[^\\s].*')
+        && request.resource.data.body is string && request.resource.data.body.matches('(?s).*[^\\s].*')
+        && request.resource.data.status == 'published' && request.resource.data.commentCount == 0
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+    }
+  }
+}

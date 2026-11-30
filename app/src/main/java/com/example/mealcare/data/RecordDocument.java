@@ -85,7 +85,13 @@ final class RecordDocument {
                 .whereEqualTo("caregiverUid", actor).limit(1).get(Source.SERVER).onSuccessTask(Runnable::run, links -> {
                     if (links.isEmpty()) throw new FirebaseFirestoreException("환자와 연결된 보호자가 아닙니다.",
                             FirebaseFirestoreException.Code.PERMISSION_DENIED);
-                    return Tasks.forResult(links.getDocuments().get(0).getReference());
+                    DocumentSnapshot link = links.getDocuments().get(0);
+                    if (!"active".equals(link.getString("status"))) {
+                        throw new FirebaseFirestoreException("환자와의 연결이 해제되었습니다.",
+                                FirebaseFirestoreException.Code.PERMISSION_DENIED);
+                    }
+                    return CareLinkRepository.registerLegacyLink(link)
+                            .onSuccessTask(Runnable::run, unused -> Tasks.forResult(link.getReference()));
                 });
     }
 

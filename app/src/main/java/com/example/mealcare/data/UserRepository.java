@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
+import com.google.firebase.firestore.Source;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -86,9 +87,7 @@ public final class UserRepository {
             CurrentUser.requireSameAccount(uid, currentUid);
             if (!account.exists()) throw new FirebaseFirestoreException("가입 정보를 먼저 등록해 주세요.", NOT_FOUND);
             String role = account.getString("role");
-            boolean missingLegacyFields = account.contains("name")
-                    && (!account.contains("status") || !account.contains("updatedAt"));
-            if ("guardian".equals(role) || missingLegacyFields) return migrateLegacyAccount(accountRef);
+            if ("guardian".equals(role) || account.contains("name")) return migrateLegacyAccount(accountRef);
             return Tasks.forResult(role);
         });
     }
@@ -98,6 +97,8 @@ public final class UserRepository {
         return db.runTransaction(tx -> {
             CurrentUser.requireSameAccount(uid, currentUid);
             DocumentSnapshot account = tx.get(accountRef);
+            DocumentReference profileRef = db.collection("publicProfiles").document(uid);
+            DocumentSnapshot profile = tx.get(profileRef);
             String oldRole = account.getString("role");
             String role = "guardian".equals(oldRole) ? ROLE_CAREGIVER : oldRole;
             if ((!ROLE_CAREGIVER.equals(role) && !ROLE_PATIENT.equals(role)) || account.getTimestamp("createdAt") == null) {
@@ -110,11 +111,40 @@ public final class UserRepository {
                 updates.put("updatedAt", FieldValue.serverTimestamp());
                 tx.update(accountRef, updates);
             }
+            // 예전 회원의 이름은 활성 연결 상대만 읽을 수 있습니다. 비공개 회원 문서를 공유하지 않습니다.
+            String name = account.getString("name");
+            if (!profile.exists() && name != null && !name.trim().isEmpty()
+                    && (!account.contains("status") || "active".equals(account.getString("status")))) {
+                Map<String, Object> label = new HashMap<>();
+                label.put("nickname", name);
+                label.put("linkedOnly", true);
+                tx.set(profileRef, label);
+            }
             return role;
         }).onSuccessTask(Runnable::run, role -> {
             CurrentUser.requireSameAccount(uid, currentUid);
             return Tasks.forResult(role);
         });
+    }
+
+    /** 커뮤니티 작성자의 공개 닉네임만 조회합니다. 예: users.getPublicNickname(post.getAuthorUid()) */
+    public Task<String> getPublicNickname(String authorUid) {
+        String viewer = currentUid.get();
+        if (viewer == null) {
+            return Tasks.forException(new FirebaseFirestoreException("로그인이 필요합니다.", UNAUTHENTICATED));
+        }
+        if (authorUid == null || authorUid.isEmpty() || authorUid.contains("/")) {
+            return Tasks.forException(new IllegalArgumentException("작성자 UID가 필요합니다."));
+        }
+        return db.collection("publicProfiles").document(authorUid).get(Source.SERVER)
+                .onSuccessTask(Runnable::run, profile -> {
+                    CurrentUser.requireSameAccount(viewer, currentUid);
+                    String nickname = profile.getString("nickname");
+                    if (nickname == null || nickname.trim().isEmpty()) {
+                        throw new FirebaseFirestoreException("공개 닉네임이 없습니다.", NOT_FOUND);
+                    }
+                    return Tasks.forResult(nickname);
+                });
     }
 
     /** 표시할 닉네임을 조회합니다. 아직 전환 전인 회원은 이전 가입 양식의 이름을 사용합니다. */
@@ -155,7 +185,7 @@ public final class UserRepository {
             user.setStatus(account.getString("status"));
             user.setCreatedAt(account.getTimestamp("createdAt"));
             user.setUpdatedAt(account.getTimestamp("updatedAt"));
-            // 이전 계정의 이름은 공개 프로필에 복사하지 않고 기존 문서에서 읽습니다.
+            // 아직 표시 이름을 전환하지 않은 계정은 본인의 이전 회원 문서에서 읽습니다.
             String nickname = profile.getString("nickname");
             user.setNickname(nickname != null ? nickname : account.getString("name"));
             user.setProfileImagePath(profile.getString("profileImagePath"));

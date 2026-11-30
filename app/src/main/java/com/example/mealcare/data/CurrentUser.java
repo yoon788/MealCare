@@ -3,6 +3,7 @@ package com.example.mealcare.data;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestoreException;
 
 import java.util.function.Supplier;
@@ -18,6 +19,13 @@ public class CurrentUser {
     static String authenticatedUid() {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         return user != null ? user.getUid() : null;
+    }
+
+    static void requireRole(DocumentSnapshot account, String role) throws FirebaseFirestoreException {
+        if (!role.equals(account.getString("role")) || !"active".equals(account.getString("status"))) {
+            throw new FirebaseFirestoreException("이 작업을 수행할 수 있는 활성 회원이 아닙니다.",
+                    FirebaseFirestoreException.Code.PERMISSION_DENIED);
+        }
     }
 
     /** 비동기 조회 도중 로그인 계정이 바뀌면 이전 계정의 결과를 전달하지 않습니다. */
