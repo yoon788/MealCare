@@ -6,10 +6,10 @@ import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.Source;
-import com.google.firebase.functions.FirebaseFunctions;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,7 +26,6 @@ import static com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAU
 public final class CareLinkRepository {
     private final FirebaseFirestore db;
     private final Supplier<String> currentUid;
-    private final CareFunctions functions;
 
     public CareLinkRepository() {
         this(FirebaseFirestore.getInstance(), CurrentUser::authenticatedUid);
@@ -35,7 +34,6 @@ public final class CareLinkRepository {
     CareLinkRepository(FirebaseFirestore db, Supplier<String> currentUid) {
         this.db = db;
         this.currentUid = currentUid;
-        this.functions = new CareFunctions(FirebaseFunctions.getInstance(db.getApp()), currentUid);
     }
 
     /**
@@ -49,10 +47,11 @@ public final class CareLinkRepository {
      */
     public Task<Void> updatePermissions(String linkId, Permission permissions) {
         if (permissions == null) return Tasks.forException(new IllegalArgumentException("공유 권한이 필요합니다."));
-        Map<String, Object> fields = new HashMap<>();
-        fields.put("linkId", linkId);
-        fields.put("permissions", CareFunctions.permissionFields(permissions));
-        return functions.call("updatePermissions", fields).onSuccessTask(Runnable::run, result -> Tasks.forResult(null));
+        try {
+            return changeLink(linkId, permissionFields(permissions));
+        } catch (IllegalArgumentException error) {
+            return Tasks.forException(error);
+        }
     }
 
     /**
@@ -62,15 +61,77 @@ public final class CareLinkRepository {
      * }</pre>
      */
     public Task<Void> revokeLink(String linkId) {
-        return functions.call("revokeLink", Collections.singletonMap("linkId", linkId))
-                .onSuccessTask(Runnable::run, result -> Tasks.forResult(null));
+        return changeLink(linkId, null);
+    }
+
+    static Map<String, Boolean> permissionFields(Permission permissions) {
+        if (permissions == null) throw new IllegalArgumentException("공유 권한이 필요합니다.");
+        Map<String, Boolean> grants = new HashMap<>();
+        grants.put("readMeals", Boolean.TRUE.equals(permissions.getReadMeals()));
+        grants.put("readMedications", Boolean.TRUE.equals(permissions.getReadMedications()));
+        grants.put("recordMedication", Boolean.TRUE.equals(permissions.getRecordMedication()));
+        if (grants.get("recordMedication") && !grants.get("readMedications")) {
+            throw new IllegalArgumentException("대리 기록에는 복약 조회 권한이 필요합니다.");
+        }
+        return grants;
+    }
+
+    /** 변경 전 연결과 이력을 한 번에 저장합니다. 동일한 요청에는 이력을 추가하지 않습니다. */
+    private Task<Void> changeLink(String linkId, Map<String, Boolean> grants) {
+        String uid = currentUid.get();
+        if (uid == null) return Tasks.forException(new IllegalStateException("로그인이 필요합니다."));
+        DocumentReference link;
+        try {
+            link = db.collection("careLinks").document(PlanDocument.documentId(linkId, "연결 ID"));
+        } catch (IllegalArgumentException error) {
+            return Tasks.forException(error);
+        }
+        DocumentReference history = link.collection("history").document();
+        return db.<Void>runTransaction(tx -> {
+            CurrentUser.requireSameAccount(uid, currentUid);
+            DocumentSnapshot before = tx.get(link);
+            boolean patient = uid.equals(before.getString("patientUid"));
+            if (!patient && !uid.equals(before.getString("caregiverUid"))) {
+                throw new FirebaseFirestoreException("본인의 연결을 찾을 수 없습니다.", NOT_FOUND);
+            }
+            CurrentUser.requireRole(tx.get(db.collection("users").document(uid)), patient ? "patient" : "caregiver");
+            if (grants != null && !patient) throw new FirebaseFirestoreException(
+                    "공유 권한은 환자만 변경할 수 있습니다.", FirebaseFirestoreException.Code.PERMISSION_DENIED);
+            if (grants == null && "revoked".equals(before.getString("status"))) return null;
+            if (!"active".equals(before.getString("status"))) throw new FirebaseFirestoreException(
+                    "활성 연결만 변경할 수 있습니다.", FirebaseFirestoreException.Code.FAILED_PRECONDITION);
+            if (grants != null && grants.equals(before.get("permissions"))) return null;
+
+            FieldValue now = FieldValue.serverTimestamp();
+            Map<String, Object> changes = new HashMap<>();
+            if (grants == null) {
+                changes.put("status", "revoked");
+                changes.put("revokedAt", now);
+                changes.put("revokedByUid", uid);
+            } else {
+                changes.put("permissions", grants);
+            }
+            Map<String, Object> previous = new HashMap<>(before.getData());
+            previous.put("action", grants == null ? "revoked" : "permissionsUpdated");
+            previous.put("changedByUid", uid);
+            previous.put("changedAt", now);
+            previous.put("changes", new HashMap<>(changes));
+            tx.set(history, previous);
+            changes.put("historyId", history.getId());
+            changes.put("updatedAt", now);
+            tx.update(link, changes);
+            return null;
+        }).onSuccessTask(Runnable::run, unused -> {
+            CurrentUser.requireSameAccount(uid, currentUid);
+            return Tasks.forResult(null);
+        });
     }
 
     /** 환자 본인 또는 활성 연결에서 이 항목의 조회 권한을 받은 보호자인지 서버에서 확인합니다. */
     static Task<Void> checkReadAccess(DocumentReference patient, String actor, String permission) {
         if (actor == null) return Tasks.forException(new FirebaseFirestoreException("로그인이 필요합니다.", UNAUTHENTICATED));
         if (patient.getId().equals(actor)) return Tasks.forResult(null);
-        // 식사 계획 자체는 환자 전용이고 readMeals는 식사 기록에 적용됩니다.
+        // 식사 계획 관리 Repository는 환자 전용입니다. 보호자 통계의 일정 조회는 별도 경로입니다.
         if (permission == null) return Tasks.forException(new FirebaseFirestoreException(
                 "환자 본인만 조회할 수 있습니다.", FirebaseFirestoreException.Code.PERMISSION_DENIED));
         return patient.getFirestore().collection("careLinks")
@@ -79,8 +140,16 @@ public final class CareLinkRepository {
                 .limit(1).get(Source.SERVER).onSuccessTask(Runnable::run, links -> {
                     if (links.isEmpty()) throw new FirebaseFirestoreException("조회 권한이 없습니다.",
                             FirebaseFirestoreException.Code.PERMISSION_DENIED);
-                    return Tasks.forResult(null);
+                    return registerLegacyLink(links.getDocuments().get(0));
                 });
+    }
+
+    /** 규칙에서는 쿼리로 연결을 찾을 수 없어 예전 자동 ID에 한해 고정 키 아래 실제 문서 주소를 둡니다. */
+    static Task<Void> registerLegacyLink(DocumentSnapshot link) {
+        String pair = FirestoreIds.pair(link.getString("patientUid"), link.getString("caregiverUid"));
+        if (pair.equals(link.getId())) return Tasks.forResult(null);
+        return link.getReference().getFirestore().collection("careLinkRefs").document(pair)
+                .set(Collections.singletonMap("linkId", link.getId()));
     }
 
     /**
@@ -113,6 +182,7 @@ public final class CareLinkRepository {
         }).onSuccessTask(Runnable::run, snapshot -> {
             CurrentUser.requireSameAccount(uid, currentUid);
             List<CareLink> links = new ArrayList<>(snapshot.size());
+            List<Task<Void>> addresses = new ArrayList<>();
             for (DocumentSnapshot doc : snapshot) {
                 CareLink link = doc.toObject(CareLink.class);
                 if (link.getPatientUid() == null || link.getCaregiverUid() == null) {
@@ -126,9 +196,13 @@ public final class CareLinkRepository {
                 grants.setReadMedications(Boolean.TRUE.equals(grants.getReadMedications()));
                 grants.setRecordMedication(grants.getReadMedications() && Boolean.TRUE.equals(grants.getRecordMedication()));
                 link.setPermissions(grants);
+                addresses.add(registerLegacyLink(doc));
                 links.add(link);
             }
-            return Tasks.forResult(links);
+            return Tasks.whenAll(addresses).onSuccessTask(Runnable::run, unused -> {
+                CurrentUser.requireSameAccount(uid, currentUid);
+                return Tasks.forResult(links);
+            });
         });
     }
 }
