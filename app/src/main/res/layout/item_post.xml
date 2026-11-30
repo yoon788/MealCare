@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="12dp"
+    android:background="@drawable/mc_card"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <TextView
+        android:id="@+id/postCategory"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/mc_chip_mint"
+        android:paddingStart="9dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="9dp"
+        android:paddingBottom="5dp"
+        android:textColor="@color/mc_primary"
+        android:textSize="10sp"
+        android:textStyle="bold"
+        tools:text="건강 정보" />
+
+    <TextView
+        android:id="@+id/postTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
+        android:layout_marginBottom="5dp"
+        android:textColor="@color/mc_text"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        tools:text="가족과 기록을 나누니 확인이 쉬워졌어요" />
+
+    <TextView
+        android:id="@+id/postBody"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:textColor="@color/mc_muted"
+        android:textSize="11sp"
+        android:maxLines="2"
+        android:ellipsize="end"
+        tools:text="함께 기록을 확인하면서 하루를 정리하는 습관이 생겼습니다." />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/postByline"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/mc_muted"
+            android:textSize="10sp"
+            tools:text="김민 · 10:35" />
+
+        <TextView
+            android:id="@+id/postCommentCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:textColor="@color/mc_muted"
+            android:textSize="10sp"
+            tools:text="댓글 2" />
+    </LinearLayout>
+</LinearLayout>
