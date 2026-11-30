@@ -1,5 +1,6 @@
 package com.example.mealcare;
 
+import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
@@ -10,8 +11,11 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
+import com.example.mealcare.data.MealRecordRepository;
+import com.example.mealcare.data.MedicationRecordRepository;
 import com.example.mealcare.data.model.DoseSlot;
 import com.example.mealcare.data.model.MealPlan;
+import com.example.mealcare.data.model.MealRecord;
 import com.example.mealcare.data.model.MealScheduleEntry;
 import com.example.mealcare.data.model.MedicationPlans;
 import com.example.mealcare.data.model.MedicationRecord;
@@ -32,32 +36,40 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public class MedicationManagementActivity extends AppCompatActivity {
 
-    private static final String TIME_ZONE = "Asia/Seoul";
-
-    // 오늘 먹을 약 한 회차 (복약 계획 + 회차 + 계산한 시각 + 기록)
+    // 오늘 먹을 약 한 회차
     private static class DoseItem {
         MedicationPlans plan;
         DoseSlot slot;
         String drugName;
-        String time;              // "HH:mm"
+        String plannedTime;       // 식사 예정 시각 기준 시각 "HH:mm"
+        String time;              // 실제로 보여줄 시각 (Auto Shift 적용 후)
         MedicationRecord record;  // 아직 기록이 없으면 null
     }
 
     private Screen08MedicationManagementBinding b;
     private FirebaseFirestore db;
+    private MealRecordRepository mealRecords;
+    private MedicationRecordRepository doseRecords;
     private String today;
 
-    private final Map<String, String> mealTimes = new HashMap<>();   // mealPlanId → 오늘 예정 시각
-    private final Map<String, String> mealNames = new HashMap<>();   // mealPlanId → "아침" 등
+    private final Map<String, String> mealTimes = new HashMap<>();        // mealPlanId → 오늘 예정 시각
+    private final Map<String, String> mealNames = new HashMap<>();        // mealPlanId → "아침" 등
+    private final Map<String, String> actualMealTimes = new HashMap<>();  // mealPlanId → 실제 식사 완료 시각
+    private final Set<String> skippedMeals = new HashSet<>();             // 오늘 결식한 mealPlanId
+    private final Map<String, MealRecord> mealRecordMap = new HashMap<>();
     private final List<MedicationPlans> plans = new ArrayList<>();
-    private final Map<String, String> drugNames = new HashMap<>();   // drugId → 약 이름
+    private final Map<String, String> drugNames = new HashMap<>();
     private final List<DoseItem> items = new ArrayList<>();
+
+    private String pendingMealAction;   // 홈에서 넘어온 "done"(식사 완료) / "skip"(결식)
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,7 +78,10 @@ public class MedicationManagementActivity extends AppCompatActivity {
         setContentView(b.getRoot());
 
         db = FirebaseFirestore.getInstance();
+        mealRecords = new MealRecordRepository(getUid());
+        doseRecords = new MedicationRecordRepository(getUid());
         today = new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date());
+        pendingMealAction = getIntent().getStringExtra("mealAction");
 
         b.btnBack.setOnClickListener(v -> finish());
         b.btnAddMed.setOnClickListener(v ->
@@ -74,11 +89,10 @@ public class MedicationManagementActivity extends AppCompatActivity {
         b.btnTakeAll.setOnClickListener(v -> confirmTakeAll());
     }
 
-    // 약 등록 화면에서 돌아왔을 때도 목록이 새로 보이도록 onResume에서 불러옴
     @Override
     protected void onResume() {
         super.onResume();
-        loadMealPlans();
+        loadAll();
     }
 
     private String getUid() {
@@ -90,13 +104,15 @@ public class MedicationManagementActivity extends AppCompatActivity {
         return db.collection("patients").document(getUid()).collection(name);
     }
 
-    // 불러오는 순서: 식사 계획 → 복약 계획 → 약 이름 → 오늘 복약 기록
-    private void loadMealPlans() {
+    // ---------- 불러오기: 식사 계획 → 복약 계획 → 약 이름 → 식사 기록 → 복약 기록 ----------
+
+    private void loadAll() {
         patientCol("mealPlans").get()
                 .addOnSuccessListener(snap -> {
                     mealTimes.clear();
                     mealNames.clear();
                     for (MealPlan m : snap.toObjects(MealPlan.class)) {
+                        if (!"active".equals(m.getStatus())) continue;
                         String time = timeForToday(m.getWeeklySchedule());
                         if (time != null) mealTimes.put(m.getMealPlanId(), time);
                         mealNames.put(m.getMealPlanId(), m.getMealName());
@@ -119,9 +135,8 @@ public class MedicationManagementActivity extends AppCompatActivity {
     private void loadDrugNames() {
         List<Task<DocumentSnapshot>> tasks = new ArrayList<>();
         for (MedicationPlans p : plans) {
-            tasks.add(db.collection("drugs").document(p.getDrugId()).get());
+            if (p.getDrugId() != null) tasks.add(db.collection("drugs").document(p.getDrugId()).get());
         }
-        // 약 문서 여러 개를 동시에 불러오고, 전부 끝나면 다음 단계로
         Tasks.whenAllSuccess(tasks)
                 .addOnSuccessListener(results -> {
                     drugNames.clear();
@@ -129,23 +144,49 @@ public class MedicationManagementActivity extends AppCompatActivity {
                         DocumentSnapshot doc = (DocumentSnapshot) o;
                         drugNames.put(doc.getId(), doc.getString("productName"));
                     }
-                    loadRecords();
+                    loadMealRecords();
                 })
                 .addOnFailureListener(this::showError);
     }
 
-    private void loadRecords() {
-        patientCol("medicationRecords").whereEqualTo("scheduleDate", today).get()
-                .addOnSuccessListener(snap -> {
-                    Map<String, MedicationRecord> records = new HashMap<>();
-                    for (MedicationRecord r : snap.toObjects(MedicationRecord.class)) {
-                        records.put(r.getRecordId(), r);
+    private void loadMealRecords() {
+        mealRecords.getRecords(today)
+                .addOnSuccessListener(list -> {
+                    actualMealTimes.clear();
+                    skippedMeals.clear();
+                    mealRecordMap.clear();
+                    for (MealRecord r : list) {
+                        mealRecordMap.put(r.getMealPlanId(), r);
+                        if ("completed".equals(r.getStatus()) && r.getCompletedAt() != null) {
+                            actualMealTimes.put(r.getMealPlanId(), toTime(r.getCompletedAt()));
+                        } else if ("skipped".equals(r.getStatus())) {
+                            skippedMeals.add(r.getMealPlanId());
+                        }
                     }
-                    buildItems(records);
-                    showItems();
+                    loadDoseRecords();
                 })
                 .addOnFailureListener(this::showError);
     }
+
+    private void loadDoseRecords() {
+        doseRecords.getRecords(today)
+                .addOnSuccessListener(list -> {
+                    Map<String, MedicationRecord> records = new HashMap<>();
+                    for (MedicationRecord r : list) records.put(r.getPlanId() + "|" + r.getSlotId(), r);
+                    buildItems(records);
+                    showItems();
+
+                    // 홈에서 식사 완료·결식을 누르고 들어온 경우 한 번만 처리
+                    if (pendingMealAction != null) {
+                        String action = pendingMealAction;
+                        pendingMealAction = null;
+                        askMeal(action);
+                    }
+                })
+                .addOnFailureListener(this::showError);
+    }
+
+    // ---------- 오늘 복약 목록 만들기 ----------
 
     private void buildItems(Map<String, MedicationRecord> records) {
         items.clear();
@@ -156,31 +197,50 @@ public class MedicationManagementActivity extends AppCompatActivity {
             for (DoseSlot s : p.getDoseSlots()) {
                 if (s.getDaysOfWeek() != null && !s.getDaysOfWeek().contains(dow)) continue;
 
-                String time = calcTime(s);
-                if (time == null) continue;   // 식사 계획이 없으면 시각을 알 수 없어 제외
+                String planned = plannedTime(s);
+                if (planned == null) continue;
 
                 DoseItem item = new DoseItem();
                 item.plan = p;
                 item.slot = s;
-                item.drugName = drugNames.get(p.getDrugId());
-                item.time = time;
-                item.record = records.get(recordId(p, s));
+                item.drugName = p.getDrugName() != null ? p.getDrugName() : drugNames.get(p.getDrugId());
+                item.plannedTime = planned;
+                item.time = shiftedTime(s, planned);
+                item.record = records.get(p.getPlanId() + "|" + s.getSlotId());
                 items.add(item);
             }
         }
         Collections.sort(items, (x, y) -> x.time.compareTo(y.time));
     }
 
-    // 고정 시각이면 그대로, 식사 연동이면 식사 예정 시각 + offsetMinutes
-    private String calcTime(DoseSlot s) {
-        if ("fixed".equals(s.getTimingType())) {
-            return s.getLocalTime();
-        }
+    // 원래 계획 시각: 고정 시각이면 그대로, 식사 연동이면 식사 예정 시각 + offsetMinutes
+    private String plannedTime(DoseSlot s) {
+        if ("fixed".equals(s.getTimingType())) return s.getLocalTime();
         String mealTime = mealTimes.get(s.getMealPlanId());
         if (mealTime == null) return null;
-        int offset = s.getOffsetMinutes() != null ? s.getOffsetMinutes() : 0;
-        return toTime(toMinutes(mealTime) + offset);
+        return toTime(toMinutes(mealTime) + offsetOf(s));
     }
+
+    /*
+     * Auto Shift: 식후 약은 실제 식사 완료 시각 + offsetMinutes로 다시 계산
+     * 제외: 식사 무관(고정 시각) 약, 식전 약, 결식, 실제 식사 시각이 없는 경우
+     */
+    private String shiftedTime(DoseSlot s, String planned) {
+        if (!isShiftTarget(s)) return planned;
+        String actual = actualMealTimes.get(s.getMealPlanId());
+        if (actual == null) return planned;
+        return toTime(toMinutes(actual) + offsetOf(s));
+    }
+
+    private boolean isShiftTarget(DoseSlot s) {
+        return "mealRelative".equals(s.getTimingType()) && offsetOf(s) >= 0;
+    }
+
+    private int offsetOf(DoseSlot s) {
+        return s.getOffsetMinutes() != null ? s.getOffsetMinutes() : 0;
+    }
+
+    // ---------- 화면 표시 ----------
 
     private void showItems() {
         b.medListContainer.removeAllViews();
@@ -196,11 +256,11 @@ public class MedicationManagementActivity extends AppCompatActivity {
             if (isTaken(item)) {
                 done++;
                 setChip(card, "완료", R.drawable.mc_chip_mint, R.color.mc_primary);
-                card.tvTimeInfo.setText(item.time + "   복용 " + toTime(item.record.getTakenAt()));
+                String takenAt = item.record.getTakenAt() != null ? "   복용 " + toTime(item.record.getTakenAt()) : "";
+                card.tvTimeInfo.setText(item.time + takenAt);
                 card.tvTake.setText("✓ 복용 완료 기록됨");
                 card.tvTake.setTextColor(ContextCompat.getColor(this, R.color.mc_muted));
             } else {
-                // 기록이 없거나 취소된 경우는 '미확인' (설계 문서 기준)
                 if (toMinutes(item.time) <= nowMinutes()) {
                     unchecked++;
                     setChip(card, "미확인", R.drawable.mc_chip_amber, R.color.mc_amber);
@@ -208,10 +268,7 @@ public class MedicationManagementActivity extends AppCompatActivity {
                     pending++;
                     setChip(card, "예정", R.drawable.mc_chip_gray, R.color.mc_muted);
                 }
-                String base = "fixed".equals(item.slot.getTimingType())
-                        ? "시각 고정"
-                        : "식사 " + mealTimes.get(item.slot.getMealPlanId());
-                card.tvTimeInfo.setText(item.time + "   " + base);
+                card.tvTimeInfo.setText(timeInfo(item));
                 card.tvTake.setOnClickListener(v -> takeDose(item));
             }
 
@@ -225,14 +282,31 @@ public class MedicationManagementActivity extends AppCompatActivity {
         b.tvEmpty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    private String conditionText(DoseSlot s) {
-        if ("fixed".equals(s.getTimingType())) {
-            return "매일 " + s.getLocalTime() + " · 식사 무관";
+    private String timeInfo(DoseItem item) {
+        DoseSlot s = item.slot;
+        if ("fixed".equals(s.getTimingType())) return item.time + "   시각 고정";
+
+        String mealId = s.getMealPlanId();
+        if (skippedMeals.contains(mealId)) {
+            return item.time + "   " + mealNameOf(mealId) + " 결식 · 원래 시각 유지";
         }
-        int offset = s.getOffsetMinutes() != null ? s.getOffsetMinutes() : 0;
-        String meal = mealNames.containsKey(s.getMealPlanId()) ? mealNames.get(s.getMealPlanId()) : "";
+        if (!item.time.equals(item.plannedTime)) {
+            return item.time + "   Auto Shift · 식사 " + actualMealTimes.get(mealId)
+                    + " 기준 (원래 " + item.plannedTime + ")";
+        }
+        return item.time + "   식사 " + mealTimes.get(mealId);
+    }
+
+    private String conditionText(DoseSlot s) {
+        if ("fixed".equals(s.getTimingType())) return "매일 " + s.getLocalTime() + " · 식사 무관";
+        int offset = offsetOf(s);
         String when = offset < 0 ? "식전" : "식후";
-        return meal + " " + when + " " + Math.abs(offset) + "분";
+        return mealNameOf(s.getMealPlanId()) + " " + when + " " + Math.abs(offset) + "분";
+    }
+
+    private String mealNameOf(String mealPlanId) {
+        String name = mealNames.get(mealPlanId);
+        return name != null ? name : "";
     }
 
     private void setChip(ItemMedicationBinding card, String text, int bgRes, int colorRes) {
@@ -245,58 +319,148 @@ public class MedicationManagementActivity extends AppCompatActivity {
         return item.record != null && "taken".equals(item.record.getStatus());
     }
 
-    // 기록 id = planId_slotId_날짜 (같은 회차는 문서 하나로 유지)
-    private String recordId(MedicationPlans p, DoseSlot s) {
-        return p.getPlanId() + "_" + s.getSlotId() + "_" + today;
-    }
+    // ---------- 식사 완료 · 결식 ----------
 
-    private void takeDose(DoseItem item) {
-        String uid = getUid();
-        Timestamp now = Timestamp.now();
-        MedicationRecord r = item.record;
-
-        if (r == null) {
-            r = new MedicationRecord();
-            r.setRecordId(recordId(item.plan, item.slot));
-            r.setPatientUid(uid);
-            r.setPlanId(item.plan.getPlanId());
-            r.setSlotId(item.slot.getSlotId());
-            r.setPlanVersion(item.plan.getVersion());
-            r.setScheduleDate(today);
-            r.setTimeZone(TIME_ZONE);
-            r.setScheduledAt(toTimestamp(item.time));
-            r.setDoseSnapshot(makeSnapshot(item));
-            r.setCreatedByUid(uid);
-            r.setCreatedAt(now);
-            r.setRevision(1);
-        } else {
-            r.setRevision(r.getRevision() + 1);
+    // 1단계: 어느 식사인지 고르기
+    private void askMeal(String action) {
+        List<String> ids = new ArrayList<>(mealTimes.keySet());
+        if (ids.isEmpty()) {
+            toast("식사 계획이 없습니다. 먼저 약을 등록하세요.");
+            return;
         }
-        r.setStatus("taken");
-        r.setTakenAt(now);
-        r.setUpdatedByUid(uid);
-        r.setUpdatedAt(now);
+        Collections.sort(ids, (x, y) -> mealTimes.get(x).compareTo(mealTimes.get(y)));
 
-        MedicationRecord saved = r;
-        patientCol("medicationRecords").document(r.getRecordId()).set(r)
-                .addOnSuccessListener(v -> {
-                    item.record = saved;
-                    showItems();
+        String[] labels = new String[ids.size()];
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i);
+            MealRecord r = mealRecordMap.get(id);
+            String state = r == null ? "" : "completed".equals(r.getStatus()) ? " · 완료"
+                    : "skipped".equals(r.getStatus()) ? " · 결식" : "";
+            labels[i] = mealNameOf(id) + " (" + mealTimes.get(id) + ")" + state;
+        }
+
+        boolean done = "done".equals(action);
+        new AlertDialog.Builder(this)
+                .setTitle(done ? "어느 식사를 마쳤나요?" : "어느 식사를 걸렀나요?")
+                .setItems(labels, (dialog, which) -> {
+                    String mealId = ids.get(which);
+                    if (done) askMealTime(mealId);
+                    else saveMealSkipped(mealId);
                 })
-                .addOnFailureListener(e -> {
-                    showError(e);
-                    loadMealPlans();
-                });
+                .setNegativeButton("취소", null)
+                .show();
     }
 
-    // 기록 당시의 약 정보를 같이 저장 (나중에 약 정보가 바뀌어도 기록은 그대로)
-    private Map<String, Object> makeSnapshot(DoseItem item) {
-        Map<String, Object> snap = new HashMap<>();
-        snap.put("drugId", item.plan.getDrugId());
-        snap.put("productName", item.drugName);
-        snap.put("doseAmount", item.slot.getDoseAmount());
-        snap.put("doseUnit", item.slot.getDoseUnit());
-        return snap;
+    // 2단계: 식사를 마친 시각 고르기 (시연할 때 원하는 시각을 넣을 수 있도록 직접 선택도 제공)
+    private void askMealTime(String mealId) {
+        String now = toTime(nowMinutes());
+        new AlertDialog.Builder(this)
+                .setTitle(mealNameOf(mealId) + " 식사를 마친 시각")
+                .setItems(new String[]{"지금 (" + now + ")", "직접 선택"}, (dialog, which) -> {
+                    if (which == 0) {
+                        previewShift(mealId, now);
+                    } else {
+                        int[] hm = {nowMinutes() / 60, nowMinutes() % 60};
+                        new TimePickerDialog(this, (view, h, m) ->
+                                previewShift(mealId, toTime(h * 60 + m)), hm[0], hm[1], true).show();
+                    }
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    // 3단계: 바뀔 복용 시각을 보여주고 확인받기
+    private void previewShift(String mealId, String actual) {
+        StringBuilder changes = new StringBuilder();
+        for (DoseItem item : items) {
+            DoseSlot s = item.slot;
+            if (!mealId.equals(s.getMealPlanId()) || !isShiftTarget(s) || isTaken(item)) continue;
+            String shifted = toTime(toMinutes(actual) + offsetOf(s));
+            if (shifted.equals(item.plannedTime)) continue;
+            changes.append("· ").append(item.drugName != null ? item.drugName : "약")
+                    .append("  ").append(item.plannedTime).append(" → ").append(shifted).append("\n");
+        }
+
+        if (changes.length() == 0) {
+            saveMealDone(mealId, actual);
+            return;
+        }
+
+        String message = mealNameOf(mealId) + " 식사를 " + actual + "에 마쳤어요.\n"
+                + "식후 복용 시각을 실제 식사 시각에 맞춰 조정할까요?\n\n"
+                + changes
+                + "\n식사 무관 약, 식전 약, 이미 복용한 약은 조정하지 않습니다.";
+
+        new AlertDialog.Builder(this)
+                .setTitle("복약 시각 조정 (Auto Shift)")
+                .setMessage(message)
+                .setPositiveButton("조정", (d, w) -> saveMealDone(mealId, actual))
+                .setNegativeButton("원래 시각 유지", (d, w) -> saveMealDone(mealId, null))
+                .setNeutralButton("취소", null)
+                .show();
+    }
+
+    /*
+     * 식사 완료 저장. actual이 있으면 실제 식사 시각을 함께 저장해 Auto Shift가 적용되고,
+     * null이면 식사 여부만 저장해 복용 시각은 원래대로 유지된다.
+     */
+    private void saveMealDone(String mealId, String actual) {
+        Timestamp completedAt = actual != null ? toTimestamp(actual) : null;
+        mealRecords.saveRecord(mealId, today, true)
+                .onSuccessTask(id -> mealRecords.getRecords(today))
+                .onSuccessTask(list -> {
+                    MealRecord saved = findMealRecord(list, mealId);
+                    return mealRecords.correctRecord(saved, true, completedAt, saved.getNote());
+                })
+                .addOnSuccessListener(rev -> {
+                    toast(actual != null ? mealNameOf(mealId) + " 식사 완료 · 복용 시각을 조정했어요"
+                            : mealNameOf(mealId) + " 식사 완료를 기록했어요");
+                    loadAll();
+                })
+                .addOnFailureListener(this::showError);
+    }
+
+    private void saveMealSkipped(String mealId) {
+        mealRecords.saveRecord(mealId, today, false)
+                .addOnSuccessListener(id -> {
+                    toast(mealNameOf(mealId) + " 결식으로 기록했어요. 식후 약 복용은 의료진 안내를 따르세요.");
+                    loadAll();
+                })
+                .addOnFailureListener(this::showError);
+    }
+
+    private MealRecord findMealRecord(List<MealRecord> list, String mealId) {
+        for (MealRecord r : list) {
+            if (mealId.equals(r.getMealPlanId())) return r;
+        }
+        throw new IllegalStateException("저장한 식사 기록을 찾을 수 없습니다.");
+    }
+
+    // ---------- 복용 완료 ----------
+
+    // 김민준 님의 MedicationRecordRepository로 저장 (기록 id·통계 형식을 팀 설계와 맞춤)
+    private void takeDose(DoseItem item) {
+        Task<MedicationRecord> recordTask;
+        if (item.record != null) {
+            recordTask = Tasks.forResult(item.record);
+        } else {
+            String planId = item.plan.getPlanId();
+            String slotId = item.slot.getSlotId();
+            recordTask = doseRecords.saveRecord(planId, slotId, today, true)
+                    .onSuccessTask(id -> doseRecords.getRecords(today))
+                    .onSuccessTask(list -> {
+                        for (MedicationRecord r : list) {
+                            if (planId.equals(r.getPlanId()) && slotId.equals(r.getSlotId())) return Tasks.forResult(r);
+                        }
+                        return Tasks.forException(new IllegalStateException("저장한 복약 기록을 찾을 수 없습니다."));
+                    });
+        }
+
+        // 실제 복용 시각을 함께 남긴다
+        recordTask
+                .onSuccessTask(r -> doseRecords.correctRecord(r, true, Timestamp.now(), r.getNote()))
+                .addOnSuccessListener(rev -> loadAll())
+                .addOnFailureListener(this::showError);
     }
 
     private void confirmTakeAll() {
@@ -347,7 +511,6 @@ public class MedicationManagementActivity extends AppCompatActivity {
     }
 
     private String toTime(Timestamp t) {
-        if (t == null) return "";
         return new SimpleDateFormat("HH:mm", Locale.KOREA).format(t.toDate());
     }
 
@@ -367,11 +530,11 @@ public class MedicationManagementActivity extends AppCompatActivity {
     }
 
     private void showError(Exception e) {
-        Log.e("MedicationManagement", "Firestore 오류", e);
-        toast("불러오기 실패: " + e.getMessage());
+        Log.e("MedicationManagement", "오류", e);
+        toast("처리 실패: " + e.getMessage());
     }
 
     private void toast(String msg) {
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
 }

@@ -144,7 +144,7 @@ public class MedicationSetupActivity extends AppCompatActivity {
                     batch.set(drugRef, makeDrug(drugRef.getId(), name));
 
                     DocumentReference planRef = patient.collection("medicationPlans").document();
-                    batch.set(planRef, makePlan(planRef.getId(), drugRef.getId(), slots));
+                    batch.set(planRef, makePlan(planRef.getId(), drugRef.getId(), name, slots));
 
                     // 세 가지를 한 번에 저장 (하나라도 실패하면 모두 저장 안 됨)
                     batch.commit()
@@ -216,12 +216,13 @@ public class MedicationSetupActivity extends AppCompatActivity {
         d.setProductName(name);
         d.setSource("manual");
         d.setCatalogStatus("active");
-        d.setCreatedAt(Timestamp.now());
-        d.setUpdatedAt(Timestamp.now());
+        Timestamp now = Timestamp.now();
+        d.setCreatedAt(now);
+        d.setUpdatedAt(now);
         return d;
     }
 
-    private MedicationPlans makePlan(String planId, String drugId, List<DoseSlot> slots) {
+    private MedicationPlans makePlan(String planId, String drugId, String drugName, List<DoseSlot> slots) {
         Map<String, Object> reminder = new HashMap<>();
         reminder.put("enabled", b.swAlarm.isChecked());
         reminder.put("repeatIntervalMinutes", parseInt(b.etRepeatInterval, 0));
@@ -231,14 +232,17 @@ public class MedicationSetupActivity extends AppCompatActivity {
         p.setPlanId(planId);
         p.setPatientUid(getUid());
         p.setDrugId(drugId);
+        p.setDrugName(drugName);
         p.setStartDate(today());
         p.setTimeZone(TIME_ZONE);
         p.setDoseSlots(slots);
         p.setReminderSettings(reminder);
         p.setStatus("active");
         p.setVersion(1);
-        p.setCreatedAt(Timestamp.now());
-        p.setUpdatedAt(Timestamp.now());
+        // 생성·수정 시각이 같아야 팀 DB 코드가 첫 버전으로 보고 오늘 일정부터 적용함
+        Timestamp now = Timestamp.now();
+        p.setCreatedAt(now);
+        p.setUpdatedAt(now);
         return p;
     }
 
@@ -262,8 +266,9 @@ public class MedicationSetupActivity extends AppCompatActivity {
         m.setReminderSettings(reminder);
         m.setStatus("active");
         m.setVersion(1);
-        m.setCreatedAt(Timestamp.now());
-        m.setUpdatedAt(Timestamp.now());
+        Timestamp now = Timestamp.now();
+        m.setCreatedAt(now);
+        m.setUpdatedAt(now);
         return m;
     }
 
