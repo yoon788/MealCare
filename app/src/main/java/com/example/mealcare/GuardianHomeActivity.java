@@ -18,6 +18,9 @@ import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -32,6 +35,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
     private TextView tvWelcome, tvPatients, btnLink;
     private List<CareLink> myLinks = new ArrayList<>();
     private TextView tvMealCount, tvMedUnconfirmed;
+    private ListenerRegistration mealListener, medListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,6 +96,12 @@ public class GuardianHomeActivity extends AppCompatActivity {
         loadPatients(); // 연결 화면에서 돌아올 때마다 새로고침
     }
 
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopListening();
+    }
+
     private void loadPatients() {
         careLinks.getMyCareLinks()
                 .addOnSuccessListener(links -> {
@@ -103,9 +113,12 @@ public class GuardianHomeActivity extends AppCompatActivity {
 
                         tvMealCount.setText("-");
                         tvMedUnconfirmed.setText("-");
+
+                        stopListening();
                         return;
                     }
                     loadSummary((links.get(0)));
+                    listenToday(links.get(0));
 
                     List<Task<String>> tasks = new ArrayList<>();
                     for (CareLink link : links) {
@@ -138,6 +151,43 @@ public class GuardianHomeActivity extends AppCompatActivity {
                     });
         } else {
             tvMedUnconfirmed.setText("권한 없음");
+        }
+    }
+
+    private void listenToday(CareLink link) {
+        stopListening();
+
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date());
+        DocumentReference patient = FirebaseFirestore.getInstance()
+                .collection("patients").document(link.getPatientUid());
+
+        if(Boolean.TRUE.equals(link.getPermissions().getReadMeals())) {
+            mealListener = patient.collection("mealRecords")
+                    .whereEqualTo("scheduleDate", today)
+                    .addSnapshotListener((snapshots, e) -> {
+                        if (e != null) return;
+                        loadSummary(link);
+                    });
+        }
+
+        if (Boolean.TRUE.equals(link.getPermissions().getReadMedications())) {
+            medListener = patient.collection("medicationRecords")
+                    .whereEqualTo("scheduleDate", today)
+                    .addSnapshotListener((snapshots, e) -> {
+                        if (e != null) return;
+                        loadSummary(link);
+                    });
+        }
+    }
+
+    private void stopListening() {
+        if(mealListener != null) {
+            mealListener.remove();
+            mealListener = null;
+        }
+        if(medListener != null) {
+            medListener.remove();
+            medListener = null;
         }
     }
 }
