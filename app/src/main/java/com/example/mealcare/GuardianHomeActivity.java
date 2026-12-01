@@ -10,6 +10,8 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.mealcare.data.CareLinkRepository;
+import com.example.mealcare.data.MealRecordRepository;
+import com.example.mealcare.data.MedicationRecordRepository;
 import com.example.mealcare.data.UserRepository;
 import com.example.mealcare.data.model.CareLink;
 import com.google.android.gms.tasks.Task;
@@ -29,6 +31,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
     private final CareLinkRepository careLinks = new CareLinkRepository();
     private TextView tvWelcome, tvPatients, btnLink;
     private List<CareLink> myLinks = new ArrayList<>();
+    private TextView tvMealCount, tvMedUnconfirmed;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,6 +42,8 @@ public class GuardianHomeActivity extends AppCompatActivity {
         tvWelcome = findViewById(R.id.tvWelcome);
         tvPatients = findViewById(R.id.tvPatients);
         btnLink = findViewById(R.id.btnLink);
+        tvMealCount = findViewById(R.id.tvMealCount);
+        tvMedUnconfirmed = findViewById(R.id.tvMedUnconfirmed);
 
         TextView tvDate = findViewById(R.id.tvDate);
         tvDate.setText(new SimpleDateFormat("yyyy년 M월 d일 EEEE", Locale.KOREA).format(new Date()));
@@ -95,8 +100,13 @@ public class GuardianHomeActivity extends AppCompatActivity {
                     if (links.isEmpty()) {
                         tvPatients.setText("아직 연결된 환자가 없습니다. 초대 코드를 입력하세요.");
                         btnLink.setText("연결하기");
+
+                        tvMealCount.setText("-");
+                        tvMedUnconfirmed.setText("-");
                         return;
                     }
+                    loadSummary((links.get(0)));
+
                     List<Task<String>> tasks = new ArrayList<>();
                     for (CareLink link : links) {
                         tasks.add(users.getNickname(link.getPatientUid()));
@@ -106,5 +116,28 @@ public class GuardianHomeActivity extends AppCompatActivity {
                         btnLink.setText("연결 해제");
                     });
                 });
+    }
+
+    private void loadSummary(CareLink link) {
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date());
+        String patientUid = link.getPatientUid();
+
+        if(Boolean.TRUE.equals(link.getPermissions().getReadMeals())) {
+            new MealRecordRepository(patientUid).getStatistics(today, today)
+                    .addOnSuccessListener(stats -> {
+                        tvMealCount.setText(stats.getCompletedCount() + "회");
+                    });
+        } else {
+            tvMealCount.setText("권한 없음");
+        }
+
+        if(Boolean.TRUE.equals(link.getPermissions().getReadMedications())) {
+            new MedicationRecordRepository(patientUid).getStatistics(today, today)
+                    .addOnSuccessListener(stats -> {
+                        tvMedUnconfirmed.setText(stats.getUnconfirmedCount() + "회");
+                    });
+        } else {
+            tvMedUnconfirmed.setText("권한 없음");
+        }
     }
 }
