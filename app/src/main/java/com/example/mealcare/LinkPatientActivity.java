@@ -15,7 +15,6 @@ import com.example.mealcare.data.InviteRepository;
 
 import java.util.Locale;
 
-/** 보호자가 서버에서 환자 이름을 확인한 뒤 같은 코드로 연결을 수락합니다. */
 public class LinkPatientActivity extends AppCompatActivity {
     private final InviteRepository invites = new InviteRepository();
     private EditText etCode;
@@ -62,7 +61,6 @@ public class LinkPatientActivity extends AppCompatActivity {
         btnConnect.setText("코드 확인");
     }
 
-    /** 1단계: 코드가 유효한지 확인하고 연결할 환자를 보여준다 */
     private void checkCode() {
         String code = etCode.getText().toString().trim().toUpperCase(Locale.ROOT);
         if (code.length() != 6) {
@@ -86,7 +84,6 @@ public class LinkPatientActivity extends AppCompatActivity {
                 }).addOnFailureListener(this::showInviteError);
     }
 
-    /** 서버가 만료와 사용 여부를 다시 확인하고 연결 생성과 코드 사용을 함께 기록합니다. */
     private void connect() {
         etCode.setEnabled(false);
         btnConnect.setEnabled(false);

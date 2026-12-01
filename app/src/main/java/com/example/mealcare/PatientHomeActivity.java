@@ -19,7 +19,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** 환자 홈 (screen_02 디자인): 이름·날짜 표시, 보호자 연결 상태, 연결 관리(초대), 로그아웃 */
 public class PatientHomeActivity extends AppCompatActivity {
 
     private final UserRepository users = new UserRepository();
