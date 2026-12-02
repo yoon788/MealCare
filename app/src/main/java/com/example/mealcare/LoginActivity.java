@@ -12,7 +12,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 
-/** 2.1 로그인 + 자동 로그인 */
 public class LoginActivity extends AppCompatActivity {
 
     private FirebaseAuth auth;
