@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -12,6 +13,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
+import com.example.mealcare.data.DrugAPI;
 import com.example.mealcare.data.model.DoseSlot;
 import com.example.mealcare.data.model.Drug;
 import com.example.mealcare.data.model.MealPlan;
@@ -54,6 +56,7 @@ public class MedicationSetupActivity extends AppCompatActivity {
     private Screen07MedicationSetupBinding b;
     private FirebaseFirestore db;
     private String conditionType = AFTER_MEAL;
+    private String sourceItemId;   // 검색으로 고른 약의 품목기준코드 (직접 입력이면 null)
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,11 +78,18 @@ public class MedicationSetupActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) {
+                sourceItemId = null;   // 이름을 직접 고치면 검색으로 고른 약이 아님
                 b.tvSelectedMed.setText("등록할 약 · " + s.toString().trim());
             }
         });
 
         selectCondition(AFTER_MEAL);
+
+        b.btnSearchMed.setOnClickListener(v -> searchDrug());
+        b.etMedName.setOnEditorActionListener((v, actionId, event) -> {
+            searchDrug();   // 키보드의 검색 버튼
+            return true;
+        });
     }
 
     // 로그인 전에는 테스트용 uid 사용
@@ -139,12 +149,16 @@ public class MedicationSetupActivity extends AppCompatActivity {
                         }
                     }
 
-                    // API 연결 전이라 직접 입력한 이름으로 약품 문서를 만든다
-                    DocumentReference drugRef = db.collection("drugs").document();
-                    batch.set(drugRef, makeDrug(drugRef.getId(), name));
+                    // 직접 입력한 약만 약품 문서를 새로 만들고, 검색한 약은 품목기준코드로 연결
+                    String drugId = null;
+                    if (sourceItemId == null) {
+                        DocumentReference drugRef = db.collection("drugs").document();
+                        batch.set(drugRef, makeDrug(drugRef.getId(), name));
+                        drugId = drugRef.getId();
+                    }
 
                     DocumentReference planRef = patient.collection("medicationPlans").document();
-                    batch.set(planRef, makePlan(planRef.getId(), drugRef.getId(), name, slots));
+                    batch.set(planRef, makePlan(planRef.getId(), drugId, name, slots));
 
                     // 세 가지를 한 번에 저장 (하나라도 실패하면 모두 저장 안 됨)
                     batch.commit()
@@ -233,6 +247,7 @@ public class MedicationSetupActivity extends AppCompatActivity {
         p.setPatientUid(getUid());
         p.setDrugId(drugId);
         p.setDrugName(drugName);
+        p.setSourceItemId(sourceItemId);
         p.setStartDate(today());
         p.setTimeZone(TIME_ZONE);
         p.setDoseSlots(slots);
@@ -291,6 +306,67 @@ public class MedicationSetupActivity extends AppCompatActivity {
     private void showError(Exception e) {
         Log.e("MedicationSetup", "저장 실패", e);
         toast("저장 실패: " + e.getMessage());
+    }
+
+    // ---------- 약 검색 (식약처 API, DrugAPI 사용) ----------
+
+    // 입력한 이름으로 검색 → 결과가 입력칸 바로 아래에 목록으로 나옴
+    private void searchDrug() {
+        String keyword = b.etMedName.getText().toString().trim();
+        if (keyword.isEmpty()) {
+            toast("약 이름을 입력하세요");
+            return;
+        }
+        b.btnSearchMed.setEnabled(false);
+        b.btnSearchMed.setText("검색 중");
+
+        // 인터넷 요청은 화면 스레드에서 하면 앱이 멈추므로 별도 스레드에서 실행
+        new Thread(() -> {
+            List<Drug> found = null;
+            try {
+                found = new DrugAPI().searchByName(keyword);
+            } catch (Exception e) {
+                Log.e("MedicationSetup", "약 검색 실패", e);
+            }
+            List<Drug> drugs = found;
+            runOnUiThread(() -> {
+                b.btnSearchMed.setEnabled(true);
+                b.btnSearchMed.setText("검색");
+                showSearchResult(drugs);
+            });
+        }).start();
+    }
+
+    private void showSearchResult(List<Drug> drugs) {
+        b.searchResultContainer.removeAllViews();
+        b.searchResultContainer.setVisibility(View.VISIBLE);
+
+        if (drugs == null || drugs.isEmpty()) {
+            addResultRow(drugs == null ? "검색에 실패했어요. 입력한 이름 그대로 등록돼요." : "검색 결과가 없어요. 입력한 이름 그대로 등록돼요.", null);
+            return;
+        }
+        for (Drug d : drugs) {
+            addResultRow(d.getProductName() + (d.getCompanyName() != null ? "  ·  " + d.getCompanyName() : ""), d);
+        }
+    }
+
+    private void addResultRow(String text, Drug drug) {
+        TextView row = new TextView(this);
+        row.setText(text);
+        row.setTextSize(13);
+        row.setPadding(24, 22, 24, 22);
+        row.setTextColor(ContextCompat.getColor(this, drug != null ? R.color.mc_text : R.color.mc_muted));
+        if (drug != null) row.setOnClickListener(v -> pickDrug(drug));
+        b.searchResultContainer.addView(row);
+    }
+
+    // 결과를 고르면 약 이름이 채워지고 목록은 닫힘
+    private void pickDrug(Drug d) {
+        b.etMedName.setText(d.getProductName());
+        sourceItemId = d.getSourceItemId();
+        String company = d.getCompanyName();
+        b.tvSelectedMed.setText("등록할 약 · " + d.getProductName() + (company != null ? " (" + company + ")" : ""));
+        b.searchResultContainer.setVisibility(View.GONE);
     }
 
     private void toast(String msg) {
