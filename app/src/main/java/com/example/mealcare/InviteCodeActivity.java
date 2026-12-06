@@ -93,10 +93,10 @@ public class InviteCodeActivity extends AppCompatActivity {
         Permission grants = new Permission();
         grants.setReadMeals(meals.isChecked());
         grants.setReadMedications(medications.isChecked());
+        grants.setRecordMedication(medications.isChecked());
         invites.createInvite(grants)
                 .addOnSuccessListener(issued -> showCode(issued.code, issued.expiresAtMillis))
                 .addOnFailureListener(e -> tvExpire.setText("초대 코드 발급 실패: " + e.getMessage()));
-        grants.setRecordMedication(medications.isChecked());
     }
 
 
