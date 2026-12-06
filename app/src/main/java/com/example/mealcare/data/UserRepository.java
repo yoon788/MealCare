@@ -127,8 +127,8 @@ public final class UserRepository {
         });
     }
 
-    /** 커뮤니티 작성자의 공개 닉네임만 조회합니다. 예: users.getPublicNickname(post.getAuthorUid()) */
-    public Task<String> getPublicNickname(String authorUid) {
+    /** 게시글 작성자의 공개 문서에서 UID, 닉네임, 선택 항목인 사진 경로를 반환합니다. */
+    public Task<User> getPublicProfile(String authorUid) {
         String viewer = currentUid.get();
         if (viewer == null) {
             return Tasks.forException(new FirebaseFirestoreException("로그인이 필요합니다.", UNAUTHENTICATED));
@@ -143,8 +143,18 @@ public final class UserRepository {
                     if (nickname == null || nickname.trim().isEmpty()) {
                         throw new FirebaseFirestoreException("공개 닉네임이 없습니다.", NOT_FOUND);
                     }
-                    return Tasks.forResult(nickname);
+                    User author = new User();
+                    author.setUid(authorUid);
+                    author.setNickname(nickname);
+                    Object path = profile.get("profileImagePath");
+                    if (path instanceof String) author.setProfileImagePath(((String) path).trim());
+                    return Tasks.forResult(author);
                 });
+    }
+
+    /** 닉네임만 필요한 화면에서 사용합니다. 예: users.getPublicNickname(post.getAuthorUid()) */
+    public Task<String> getPublicNickname(String authorUid) {
+        return getPublicProfile(authorUid).onSuccessTask(Runnable::run, author -> Tasks.forResult(author.getNickname()));
     }
 
     /** 표시할 닉네임을 조회합니다. 아직 전환 전인 회원은 이전 가입 양식의 이름을 사용합니다. */

@@ -68,12 +68,12 @@ public class PostCreateActivity extends AppCompatActivity {
         }
         String title = binding.titleInput.getText().toString().trim();
         String body = binding.bodyInput.getText().toString().trim();
-        if (title.isEmpty()) {
+        if (PostRepository.isBlankText(title)) {
             binding.titleInput.setError(getString(R.string.post_enter_title));
             binding.titleInput.requestFocus();
             return;
         }
-        if (body.isEmpty()) {
+        if (PostRepository.isBlankText(body)) {
             binding.bodyInput.setError(getString(R.string.post_enter_body));
             binding.bodyInput.requestFocus();
             return;

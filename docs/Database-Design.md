@@ -377,6 +377,7 @@ posts/{postId}
 | `body`         | 문자열    | 필수      | 일반 텍스트 본문                |
 | `status`       | 열거형    | 필수      | `published`, `deleted`          |
 | `commentCount` | 정수      | 필수      | 삭제되지 않은 댓글 수. 초기값 0 |
+| `lastCommentId` | 문자열   | 선택      | 마지막 댓글 수 변경의 대상이 된 댓글 ID. 첫 댓글 등록 시 기록 |
 | `createdAt`    | Timestamp | 필수      | 최초 등록 시각                  |
 | `updatedAt`    | Timestamp | 필수      | 제목·본문·카테고리 수정 시각    |
 | `deletedAt`    | Timestamp | 삭제 시   | 삭제 시각                       |
@@ -440,6 +441,10 @@ posts/{postId}/comments/{commentId}
 | 본문 수정      |    변경 없음 |
 
 댓글 생성·삭제와 댓글 수 변경은 하나의 서버 트랜잭션으로 처리하며, 같은 요청이 재시도되어도 한 번만 반영함
+
+댓글 등록 시 Android의 `CommentRepository.createComment()`가 Firestore 트랜잭션으로 댓글 생성과 게시글의 `commentCount` 증가를 함께 요청함. 보안 규칙은 같은 트랜잭션에서 `lastCommentId`가 가리키는 댓글이 실제로 생성되는지 확인함. 같은 등록 요청을 재시도할 때는 처음 발급한 요청 ID를 재사용함.
+
+댓글 삭제 시 `CommentRepository.deleteComment(postId, commentId)`가 작성자의 공개 댓글을 `deleted`로 바꾸고 서버 시각을 `deletedAt`에 저장함. 같은 트랜잭션에서 게시글의 `lastCommentId`에 해당 댓글 ID를 기록하고 `commentCount`를 1 줄임. 게시글과 댓글의 `updatedAt`은 유지함.
 
 ---
 

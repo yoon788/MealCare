@@ -6,6 +6,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.example.mealcare.community.CommunityMainActivity;
 import com.example.mealcare.data.CareLinkRepository;
 import com.example.mealcare.data.UserRepository;
 import com.example.mealcare.data.model.CareLink;
@@ -40,6 +41,10 @@ public class PatientHomeActivity extends AppCompatActivity {
         findViewById(R.id.btnInvite).setOnClickListener(v ->
                 startActivity(new Intent(this, InviteCodeActivity.class)));
         findViewById(R.id.btnLogout).setOnClickListener(v -> AuthRouter.logout(this));
+
+        // 하단 커뮤니티 탭에서 게시글 목록을 엽니다. 뒤로 가면 이 환자 홈으로 돌아옵니다.
+        findViewById(R.id.navCommunity).setOnClickListener(v ->
+                CommunityMainActivity.openFromHome(this, uid));
 
         // 복약 관리 화면 연결
         findViewById(R.id.btnGoMedication).setOnClickListener(v -> openMedication(null));

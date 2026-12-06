@@ -9,6 +9,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.example.mealcare.community.CommunityMainActivity;
 import com.example.mealcare.data.CareLinkRepository;
 import com.example.mealcare.data.MealRecordRepository;
 import com.example.mealcare.data.MedicationRecordRepository;
@@ -60,6 +61,10 @@ public class GuardianHomeActivity extends AppCompatActivity {
                 }
         });
         findViewById(R.id.btnLogout).setOnClickListener(v -> AuthRouter.logout(this));
+
+        // 연결된 환자가 없어도 보호자 본인 계정으로 게시글 목록을 엽니다.
+        findViewById(R.id.navCommunity).setOnClickListener(v ->
+                CommunityMainActivity.openFromHome(this, uid));
 
         users.getNickname(uid).addOnSuccessListener(name ->
                 tvWelcome.setText(name + "님, 안녕하세요"));

@@ -10,6 +10,7 @@ public class Post {
     private String body; //본문
     private String status; //published, deleted
     private int commentCount; //댓글 수
+    private String lastCommentId; //댓글 수 변경과 함께 기록한 댓글 ID
     private Timestamp createdAt; //등록 시각
     private Timestamp updatedAt; //수정 시각
     private Timestamp deletedAt; //삭제 시각
@@ -70,6 +71,14 @@ public class Post {
 
     public void setCommentCount(int commentCount) {
         this.commentCount = commentCount;
+    }
+
+    public String getLastCommentId() {
+        return lastCommentId;
+    }
+
+    public void setLastCommentId(String lastCommentId) {
+        this.lastCommentId = lastCommentId;
     }
 
     public Timestamp getCreatedAt() {
