@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 
-/** 환자에게 서버가 발급한 초대 코드와 만료 시각을 표시합니다. */
 public class InviteCodeActivity extends AppCompatActivity {
     private final InviteRepository invites = new InviteRepository();
     private long expiresAtMillis;
@@ -55,7 +54,7 @@ public class InviteCodeActivity extends AppCompatActivity {
 
         loadGuardianStatus();
 
-        // 보호자 확인 화면에 보여줄 환자 이름을 먼저 읽고 코드 생성
+
         new UserRepository().getNickname(uid).addOnSuccessListener(name -> {
             patientName = name;
             ((TextView) findViewById(R.id.tvHeader)).setText(patientName + "님, 안녕하세요");
@@ -69,7 +68,7 @@ public class InviteCodeActivity extends AppCompatActivity {
         }).addOnFailureListener(e -> tvExpire.setText("환자 정보 조회 실패: " + e.getMessage()));
     }
 
-    /** 뒤에 보이는 '보호자 연결 상태' 카드 채우기 */
+
     private void loadGuardianStatus() {
         TextView tvStatus = findViewById(R.id.tvGuardianStatus);
         TextView tvChip = findViewById(R.id.tvGuardianChip);
@@ -85,7 +84,6 @@ public class InviteCodeActivity extends AppCompatActivity {
     }
 
     private void createCode() {
-        // 화면에 표시된 조회 범위만 초대에 담습니다. 대리 기록 권한은 부여하지 않습니다.
         CheckBox meals = sharingOption("식사 및 결식 기록");
         CheckBox medications = sharingOption("복약 기록");
         if (meals == null || medications == null) {
@@ -95,12 +93,13 @@ public class InviteCodeActivity extends AppCompatActivity {
         Permission grants = new Permission();
         grants.setReadMeals(meals.isChecked());
         grants.setReadMedications(medications.isChecked());
+        grants.setRecordMedication(medications.isChecked());
         invites.createInvite(grants)
                 .addOnSuccessListener(issued -> showCode(issued.code, issued.expiresAtMillis))
                 .addOnFailureListener(e -> tvExpire.setText("초대 코드 발급 실패: " + e.getMessage()));
     }
 
-    // 기존 레이아웃의 공유 체크박스에는 ID가 없어 정확한 표시 문구로 찾습니다.
+
     private CheckBox sharingOption(String label) {
         ArrayList<View> matches = new ArrayList<>();
         findViewById(android.R.id.content).findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT);

@@ -332,16 +332,90 @@ service cloud.firestore {
       }
     }
     match /posts/{postId} {
+      // 게시글과 댓글에 같은 기준을 적용해 전각 공백이나 줄바꿈만 있는 글을 막습니다.
+      function hasText(value) {
+        return value is string && value.matches('(?s).*[^\\s\\p{Z}\\x0b\\x85].*');
+      }
+      function validContent(post) {
+        return post.category in ['healthInfo','mealStory','medicationExperience','lifeTip','freeTalk']
+          && hasText(post.title) && hasText(post.body);
+      }
+      function ownsPublishedPost() {
+        return activeAccount() && resource.data.authorUid == request.auth.uid
+          && resource.data.status == 'published';
+      }
       allow get: if activeAccount() && (resource == null || resource.data.status == 'published');
       allow list: if activeAccount() && resource.data.status == 'published';
       allow create: if activeAccount() && request.resource.data.keys().hasOnly(
           ['postId','authorUid','category','title','body','status','commentCount','createdAt','updatedAt'])
         && request.resource.data.postId == postId && request.resource.data.authorUid == request.auth.uid
-        && request.resource.data.category in ['healthInfo','mealStory','medicationExperience','lifeTip','freeTalk']
-        && request.resource.data.title is string && request.resource.data.title.matches('(?s).*[^\\s].*')
-        && request.resource.data.body is string && request.resource.data.body.matches('(?s).*[^\\s].*')
+        && validContent(request.resource.data)
         && request.resource.data.status == 'published' && request.resource.data.commentCount == 0
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      // 글 내용이 바뀔 때만 서버 수정 시각을 갱신합니다. 작성자와 댓글 수는 유지합니다.
+      allow update: if ownsPublishedPost() && validContent(request.resource.data)
+        && changedOnly(['category','title','body','updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['category','title','body'])
+        && request.resource.data.updatedAt == request.time;
+      // 삭제는 공개 글의 상태와 서버 삭제 시각만 바꿉니다.
+      allow update: if ownsPublishedPost() && changedOnly(['status','deletedAt'])
+        && request.resource.data.status == 'deleted' && request.resource.data.deletedAt == request.time;
+
+      // 댓글 수 변경은 lastCommentId가 가리키는 한 댓글의 생성 또는 최초 삭제와 짝을 이룹니다.
+      function addedComment(id) {
+        let path = /databases/$(database)/documents/posts/$(postId)/comments/$(id);
+        return !exists(path) && existsAfter(path) && getAfter(path).data.authorUid == request.auth.uid;
+      }
+      function removedComment(id) {
+        let path = /databases/$(database)/documents/posts/$(postId)/comments/$(id);
+        let before = get(path).data;
+        return before.status == 'published' && before.authorUid == request.auth.uid
+          && getAfter(path).data.status == 'deleted';
+      }
+      allow update: if activeAccount() && resource.data.status == 'published'
+        && changedOnly(['commentCount','lastCommentId'])
+        && resource.data.commentCount is int && request.resource.data.commentCount is int
+        && request.resource.data.lastCommentId is string && request.resource.data.lastCommentId.matches('[^/]+')
+        && ((request.resource.data.commentCount == resource.data.commentCount + 1
+              && addedComment(request.resource.data.lastCommentId))
+          || (resource.data.commentCount > 0 && request.resource.data.commentCount == resource.data.commentCount - 1
+              && removedComment(request.resource.data.lastCommentId)));
+
+      // 삭제된 글의 하위 컬렉션에도 댓글 문서가 남으므로 부모 글의 공개 상태를 함께 확인합니다.
+      match /comments/{commentId} {
+        function parentPost() {
+          return /databases/$(database)/documents/posts/$(postId);
+        }
+        function countedWithPost(delta) {
+          let before = get(parentPost()).data;
+          let after = getAfter(parentPost()).data;
+          return before.status == 'published' && after.status == 'published'
+            && after.lastCommentId == commentId && after.commentCount == before.commentCount + delta;
+        }
+        // 등록 트랜잭션은 먼저 같은 ID의 댓글이 있는지 단건으로 확인합니다.
+        allow get: if (resource == null || resource.data.status == 'published')
+          && activeAccount() && get(parentPost()).data.status == 'published';
+        allow list: if resource.data.status == 'published'
+          && activeAccount() && get(parentPost()).data.status == 'published';
+        allow create: if activeAccount() && request.resource.data.keys().hasOnly(
+            ['commentId','postId','authorUid','body','status','createdAt','updatedAt'])
+          && request.resource.data.commentId == commentId && request.resource.data.postId == postId
+          && request.resource.data.authorUid == request.auth.uid && request.resource.data.status == 'published'
+            && hasText(request.resource.data.body)
+          && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+          && countedWithPost(1);
+        // 작성자만 공개 댓글의 본문을 바꿀 수 있고, 삭제되는 글에는 수정을 허용하지 않습니다.
+        allow update: if activeAccount() && resource.data.authorUid == request.auth.uid
+          && resource.data.status == 'published' && get(parentPost()).data.status == 'published'
+          && getAfter(parentPost()).data.status == 'published' && changedOnly(['body','updatedAt'])
+          && hasText(request.resource.data.body) && request.resource.data.body != resource.data.body
+          && request.resource.data.updatedAt == request.time;
+        // 삭제할 때는 본문·작성자·수정 시각을 보존하고 같은 글에서 댓글 수를 1 줄입니다.
+        allow update: if activeAccount() && resource.data.authorUid == request.auth.uid
+          && resource.data.status == 'published' && changedOnly(['status','deletedAt'])
+          && request.resource.data.status == 'deleted' && request.resource.data.deletedAt == request.time
+          && countedWithPost(-1);
+      }
     }
   }
 }

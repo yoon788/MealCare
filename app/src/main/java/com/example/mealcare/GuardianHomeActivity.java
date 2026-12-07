@@ -3,20 +3,30 @@ package com.example.mealcare;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
+import com.example.mealcare.community.CommunityMainActivity;
 import com.example.mealcare.data.CareLinkRepository;
 import com.example.mealcare.data.MealRecordRepository;
+import com.example.mealcare.data.MedicationPlanRepository;
 import com.example.mealcare.data.MedicationRecordRepository;
 import com.example.mealcare.data.UserRepository;
 import com.example.mealcare.data.model.CareLink;
+import com.example.mealcare.data.model.MealRecord;
+import com.example.mealcare.data.model.MedicationPlans;
+import com.example.mealcare.data.model.MedicationRecord;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -36,6 +46,8 @@ public class GuardianHomeActivity extends AppCompatActivity {
     private List<CareLink> myLinks = new ArrayList<>();
     private TextView tvMealCount, tvMedUnconfirmed;
     private ListenerRegistration mealListener, medListener;
+    private LinearLayout mealList, medList;
+    private String patientName = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,18 +60,29 @@ public class GuardianHomeActivity extends AppCompatActivity {
         btnLink = findViewById(R.id.btnLink);
         tvMealCount = findViewById(R.id.tvMealCount);
         tvMedUnconfirmed = findViewById(R.id.tvMedUnconfirmed);
+        mealList = findViewById(R.id.mealList);
+        medList = findViewById(R.id.medList);
 
         TextView tvDate = findViewById(R.id.tvDate);
         tvDate.setText(new SimpleDateFormat("yyyy년 M월 d일 EEEE", Locale.KOREA).format(new Date()));
 
         btnLink.setOnClickListener(v -> {
-                if(myLinks.isEmpty()) {
-                    startActivity(new Intent(this, LinkPatientActivity.class));
-                } else {
-                    showUnlinkDialog();
-                }
+            if(myLinks.isEmpty()) {
+                startActivity(new Intent(this, LinkPatientActivity.class));
+            } else {
+                showUnlinkDialog();
+            }
         });
         findViewById(R.id.btnLogout).setOnClickListener(v -> AuthRouter.logout(this));
+
+        // 대리 기록
+        findViewById(R.id.btnProxyMed).setOnClickListener(v -> openProxyRecord(null, null));
+        findViewById(R.id.btnProxyMeal).setOnClickListener(v ->
+                Toast.makeText(this, "식사 기록은 환자 본인만 입력할 수 있습니다.", Toast.LENGTH_SHORT).show());
+
+        // 연결된 환자가 없어도 보호자 본인 계정으로 게시글 목록을 엽니다.
+        findViewById(R.id.navCommunity).setOnClickListener(v ->
+                CommunityMainActivity.openFromHome(this, uid));
 
         users.getNickname(uid).addOnSuccessListener(name ->
                 tvWelcome.setText(name + "님, 안녕하세요"));
@@ -93,7 +116,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        loadPatients(); // 연결 화면에서 돌아올 때마다 새로고침
+        loadPatients();
     }
 
     @Override
@@ -113,11 +136,15 @@ public class GuardianHomeActivity extends AppCompatActivity {
 
                         tvMealCount.setText("-");
                         tvMedUnconfirmed.setText("-");
+                        showText(mealList, "연결된 환자가 없습니다.");
+                        showText(medList, "연결된 환자가 없습니다.");
 
                         stopListening();
                         return;
                     }
-                    loadSummary((links.get(0)));
+                    loadSummary(links.get(0));
+                    loadMeals(links.get(0));
+                    loadMeds(links.get(0));
                     listenToday(links.get(0));
 
                     List<Task<String>> tasks = new ArrayList<>();
@@ -125,6 +152,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
                         tasks.add(users.getNickname(link.getPatientUid()));
                     }
                     Tasks.<String>whenAllSuccess(tasks).addOnSuccessListener(names -> {
+                        patientName = names.get(0);
                         tvPatients.setText(String.join(", ", names) + " · 식사와 복약 기록을 공유 중입니다.");
                         btnLink.setText("연결 해제");
                     });
@@ -132,7 +160,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
     }
 
     private void loadSummary(CareLink link) {
-        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date());
+        String today = today();
         String patientUid = link.getPatientUid();
 
         if(Boolean.TRUE.equals(link.getPermissions().getReadMeals())) {
@@ -154,10 +182,130 @@ public class GuardianHomeActivity extends AppCompatActivity {
         }
     }
 
+    private void loadMeals(CareLink link) {
+        if(!Boolean.TRUE.equals(link.getPermissions().getReadMeals())) {
+            showText(mealList, "식사 기록 조회 권한이 없습니다.");
+            return;
+        }
+        new MealRecordRepository(link.getPatientUid()).getRecords(today())
+                .addOnSuccessListener(records -> {
+                    mealList.removeAllViews();
+                    for (MealRecord r : records) {
+                        String name = "식사";
+                        if (r.getMealSnapshot() != null) {
+                            name = TodayDose.mealName((String) r.getMealSnapshot().get("mealType"));
+                        }
+                        if ("completed".equals(r.getStatus())) {
+                            String time = r.getCompletedAt() != null ? hhmm(r.getCompletedAt()) : hhmm(r.getScheduledAt());
+                            addCard(mealList, R.drawable.mc_ic_clock, name, "완료 · " + time, "확인됨", true);
+                        } else if ("skipped".equals(r.getStatus())) {
+                            addCard(mealList, R.drawable.mc_ic_clock, name, "결식 · 예정 " + hhmm(r.getScheduledAt()), "결식", false);
+                        }
+                    }
+                    if (mealList.getChildCount() == 0) {
+                        showText(mealList, "오늘 아직 기록된 식사가 없습니다.");
+                    }
+                });
+    }
+
+    private void loadMeds(CareLink link) {
+        if(!Boolean.TRUE.equals(link.getPermissions().getReadMedications())) {
+            showText(medList, "복약 기록 조회 권한이 없습니다.");
+            return;
+        }
+        String today = today();
+        Task<List<MedicationPlans>> plansTask = new MedicationPlanRepository(link.getPatientUid()).getPlans();
+        Task<List<MedicationRecord>> recordsTask = new MedicationRecordRepository(link.getPatientUid()).getRecords(today);
+
+        Tasks.whenAllSuccess(plansTask, recordsTask).addOnSuccessListener(result -> {
+            medList.removeAllViews();
+            for (TodayDose d : TodayDose.build(plansTask.getResult(), recordsTask.getResult(), today)) {
+                MedicationRecord r = d.record;
+                if (r == null) {
+                    View card = addCard(medList, R.drawable.mc_ic_pill, d.drugName, d.time, "대기", false);
+                    card.setOnClickListener(v -> openProxyRecord(d.planId, d.slotId)); // 누르면 바로 대리 기록
+                } else if ("taken".equals(r.getStatus())) {
+                    String time = r.getTakenAt() != null ? hhmm(r.getTakenAt()) + " · " : "";
+                    addCard(medList, R.drawable.mc_ic_pill, d.drugName, time + "복용 완료" + proxyText(r), "완료", true);
+                } else if ("notTaken".equals(r.getStatus())) {
+                    addCard(medList, R.drawable.mc_ic_pill, d.drugName, d.time + " · 미복용" + proxyText(r), "미복용", false);
+                } else {
+                    addCard(medList, R.drawable.mc_ic_pill, d.drugName, d.time, "미확인", false);
+                }
+            }
+            if (medList.getChildCount() == 0) {
+                showText(medList, "오늘 예정된 복약이 없습니다.");
+            }
+        });
+    }
+
+    private String proxyText(MedicationRecord r) {
+        if (r.getCreatedByUid() != null && !r.getCreatedByUid().equals(r.getPatientUid())) {
+            return " (보호자 기록)";
+        }
+        return "";
+    }
+
+    private void openProxyRecord(String planId, String slotId) {
+        if (myLinks.isEmpty()) {
+            Toast.makeText(this, "먼저 환자와 연결하세요.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CareLink link = myLinks.get(0);
+        if (!Boolean.TRUE.equals(link.getPermissions().getRecordMedication())) {
+            Toast.makeText(this, "환자가 대리 기록을 허용하지 않았습니다.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(this, ProxyRecordActivity.class);
+        intent.putExtra("patientUid", link.getPatientUid());
+        intent.putExtra("patientName", patientName);
+        intent.putExtra("planId", planId);
+        intent.putExtra("slotId", slotId);
+        startActivity(intent);
+    }
+
+    private View addCard(LinearLayout parent, int icon, String title, String sub, String chip, boolean done) {
+        View card = getLayoutInflater().inflate(R.layout.item_guardian_status, parent, false);
+        ((ImageView) card.findViewById(R.id.ivIcon)).setImageResource(icon);
+        ((TextView) card.findViewById(R.id.tvTitle)).setText(title);
+        ((TextView) card.findViewById(R.id.tvSub)).setText(sub);
+
+        TextView tvChip = card.findViewById(R.id.tvChip);
+        tvChip.setText(chip);
+        if (done) {
+            tvChip.setBackgroundResource(R.drawable.mc_chip_mint);
+            tvChip.setTextColor(ContextCompat.getColor(this, R.color.mc_primary));
+        } else {
+            tvChip.setBackgroundResource(R.drawable.mc_chip_gray);
+            tvChip.setTextColor(ContextCompat.getColor(this, R.color.mc_muted));
+        }
+        parent.addView(card);
+        return card;
+    }
+
+    private void showText(LinearLayout parent, String text) {
+        parent.removeAllViews();
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(12);
+        tv.setTextColor(ContextCompat.getColor(this, R.color.mc_muted));
+        tv.setPadding(0, 0, 0, 24);
+        parent.addView(tv);
+    }
+
+    private String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date());
+    }
+
+    private String hhmm(Timestamp t) {
+        if (t == null) return "";
+        return new SimpleDateFormat("HH:mm", Locale.KOREA).format(t.toDate());
+    }
+
     private void listenToday(CareLink link) {
         stopListening();
 
-        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date());
+        String today = today();
         DocumentReference patient = FirebaseFirestore.getInstance()
                 .collection("patients").document(link.getPatientUid());
 
@@ -167,6 +315,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
                     .addSnapshotListener((snapshots, e) -> {
                         if (e != null) return;
                         loadSummary(link);
+                        loadMeals(link);
                     });
         }
 
@@ -176,6 +325,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
                     .addSnapshotListener((snapshots, e) -> {
                         if (e != null) return;
                         loadSummary(link);
+                        loadMeds(link);
                     });
         }
     }

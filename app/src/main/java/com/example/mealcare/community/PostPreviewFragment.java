@@ -37,7 +37,7 @@ public class PostPreviewFragment extends PostDetailFragment {
             row.commentMenu.setVisibility(View.VISIBLE);
             row.commentMenu.setOnClickListener(v -> openMenu(v, () ->
                     CommunityActionDialog.editComment(row.commentBody.getText()).show(getChildFragmentManager(), "editComment"),
-                    R.string.comment_delete_question));
+                    CommunityActionDialog.confirmDelete(R.string.comment_delete_question)));
         }
     }
 }

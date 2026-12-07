@@ -35,7 +35,7 @@
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/postCategory" tools:text="건강 정보" android:textColor="@color/mc_primary" android:textSize="10sp" android:textStyle="bold" android:background="@drawable/mc_chip_mint" android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="5dp" android:paddingBottom="5dp" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/postTitle" tools:text="가족과 기록을 나누니 확인이 쉬워요" android:textColor="@color/mc_text" android:textSize="19sp" android:textStyle="bold" android:layout_marginTop="12dp" android:layout_marginBottom="12dp" />
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/mc_ic_user" android:tint="@color/mc_primary" android:contentDescription="user" android:layout_marginEnd="8dp" />
+                        <ImageView android:id="@+id/postAuthorPhoto" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/mc_ic_user" android:scaleType="centerCrop" android:contentDescription="@string/post_author_photo" android:layout_marginEnd="8dp" />
                         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1">
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/postAuthor" tools:text="김지민 · 보호자" android:textColor="@color/mc_text" android:textSize="12sp" android:textStyle="bold" />
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/postTime" tools:text="2026.11.09 · 13:05" android:textColor="@color/mc_muted" android:textSize="10sp" android:layout_marginTop="3dp" />
@@ -78,6 +78,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="18dp"
             android:layout_marginTop="8dp"
+            android:id="@+id/commentComposeLabel"
             android:labelFor="@id/commentInput"
             android:text="@string/comment_compose_preview"
             android:textColor="@color/mc_text"
@@ -117,7 +118,7 @@
                 android:backgroundTint="@color/mc_primary"
                 android:maxLines="1"
                 android:minHeight="48dp"
-                android:text="등록"
+                android:text="@string/comment_submit"
                 android:textColor="@color/mc_white"
                 android:textSize="13sp"
                 android:textStyle="bold" />

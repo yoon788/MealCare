@@ -36,6 +36,7 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PatientHomeActivity" android:exported="false" />
         <activity android:name=".GuardianHomeActivity" android:exported="false" />
+        <activity android:name=".ProxyRecordActivity" android:exported="false" />
         <activity android:name=".InviteCodeActivity" android:exported="false" />
         <activity
             android:name=".LinkPatientActivity"
@@ -75,6 +76,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".community.CommunityMainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".community.PostCreateActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>
