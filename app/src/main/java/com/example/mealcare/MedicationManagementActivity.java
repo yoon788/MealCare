@@ -1,7 +1,12 @@
 package com.example.mealcare;
 
+import android.Manifest;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.TimePickerDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
@@ -87,6 +92,12 @@ public class MedicationManagementActivity extends AppCompatActivity {
         b.btnAddMed.setOnClickListener(v ->
                 startActivity(new Intent(this, MedicationSetupActivity.class)));
         b.btnTakeAll.setOnClickListener(v -> confirmTakeAll());
+
+        // Android 13 이상은 알림 권한을 직접 물어봐야 함
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
     }
 
     @Override
@@ -175,6 +186,7 @@ public class MedicationManagementActivity extends AppCompatActivity {
                     for (MedicationRecord r : list) records.put(r.getPlanId() + "|" + r.getSlotId(), r);
                     buildItems(records);
                     showItems();
+                    scheduleAlarms();
 
                     // 홈에서 식사 완료·결식을 누르고 들어온 경우 한 번만 처리
                     if (pendingMealAction != null) {
@@ -317,6 +329,47 @@ public class MedicationManagementActivity extends AppCompatActivity {
 
     private boolean isTaken(DoseItem item) {
         return item.record != null && "taken".equals(item.record.getStatus());
+    }
+
+    // ---------- 복약 알림 ----------
+
+    /*
+     * 오늘 남은 약마다 알림 예약 (Auto Shift 적용된 시각 기준)
+     * 식사 완료로 시각이 바뀌면 화면을 다시 불러오면서 같은 약의 알림을 새 시각으로 덮어씀
+     * 이미 먹은 약, 시각이 지난 약, 알림을 끈 약은 예약 취소
+     */
+    private void scheduleAlarms() {
+        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+
+        for (DoseItem item : items) {
+            PendingIntent pi = alarmIntent(item);
+            if (isTaken(item) || !alarmOn(item.plan) || toMinutes(item.time) <= nowMinutes()) {
+                am.cancel(pi);
+                continue;
+            }
+            long at = toTimestamp(item.time).toDate().getTime();
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        }
+    }
+
+    // 약(planId) + 복용 회차(slotId)마다 고유 번호 → 다시 예약하면 기존 알림을 덮어씀
+    private PendingIntent alarmIntent(DoseItem item) {
+        int id = (item.plan.getPlanId() + "|" + item.slot.getSlotId()).hashCode();
+        Intent intent = new Intent(this, MedicationAlarmReceiver.class);
+        intent.putExtra("notificationId", id);
+        intent.putExtra("drugName", item.drugName != null ? item.drugName : "약");
+        intent.putExtra("detail", conditionText(item.slot) + " · " + item.time);
+        return PendingIntent.getBroadcast(this, id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private boolean alarmOn(MedicationPlans p) {
+        Map<String, Object> r = p.getReminderSettings();
+        if (r == null) return false;
+        // 예전에 저장한 약은 "enabled" 키를 사용
+        return Boolean.TRUE.equals(r.get("alarmEnabled")) || Boolean.TRUE.equals(r.get("enabled"));
     }
 
     // ---------- 식사 완료 · 결식 ----------

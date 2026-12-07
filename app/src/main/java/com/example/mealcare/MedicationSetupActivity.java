@@ -237,11 +237,6 @@ public class MedicationSetupActivity extends AppCompatActivity {
     }
 
     private MedicationPlans makePlan(String planId, String drugId, String drugName, List<DoseSlot> slots) {
-        Map<String, Object> reminder = new HashMap<>();
-        reminder.put("enabled", b.swAlarm.isChecked());
-        reminder.put("repeatIntervalMinutes", parseInt(b.etRepeatInterval, 0));
-        reminder.put("maxRepeatCount", 0);
-
         MedicationPlans p = new MedicationPlans();
         p.setPlanId(planId);
         p.setPatientUid(getUid());
@@ -251,7 +246,7 @@ public class MedicationSetupActivity extends AppCompatActivity {
         p.setStartDate(today());
         p.setTimeZone(TIME_ZONE);
         p.setDoseSlots(slots);
-        p.setReminderSettings(reminder);
+        p.configureReminder(b.swAlarm.isChecked(), 0, 0);   // 반복 알림은 제외 (한 번만 알림)
         p.setStatus("active");
         p.setVersion(1);
         // 생성·수정 시각이 같아야 팀 DB 코드가 첫 버전으로 보고 오늘 일정부터 적용함

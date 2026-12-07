@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- 1번 기능 (김태희): 복약 알림 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
     <application
         android:name=".MealCareApplication"
         android:allowBackup="true"
@@ -56,6 +61,9 @@
             android:name=".MedicationManagementActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize" />
+        <receiver
+            android:name=".MedicationAlarmReceiver"
+            android:exported="false" />
         <activity
             android:name=".testcode.TestLogIn"
             android:exported="true"
