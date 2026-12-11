@@ -48,7 +48,7 @@ public class InviteCodeActivity extends AppCompatActivity {
         tvCodeBg.setText("······");
         setButtonsEnabled(false);
 
-        findViewById(R.id.dimView).setOnClickListener(v -> finish()); // 바깥(어두운 부분) 누르면 닫기
+        findViewById(R.id.dimView).setOnClickListener(v -> finish());
         btnCopy.setOnClickListener(v -> copyCode());
         btnShare.setOnClickListener(v -> shareCode());
 

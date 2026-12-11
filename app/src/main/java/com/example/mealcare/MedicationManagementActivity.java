@@ -270,7 +270,11 @@ public class MedicationManagementActivity extends AppCompatActivity {
                 setChip(card, "완료", R.drawable.mc_chip_mint, R.color.mc_primary);
                 String takenAt = item.record.getTakenAt() != null ? "   복용 " + toTime(item.record.getTakenAt()) : "";
                 card.tvTimeInfo.setText(item.time + takenAt);
-                card.tvTake.setText("✓ 복용 완료 기록됨");
+                String recorder = item.record.getCreatedByUid();
+                boolean byGuardian = recorder != null
+                        && FirebaseAuth.getInstance().getCurrentUser() != null
+                        && !recorder.equals(FirebaseAuth.getInstance().getCurrentUser().getUid());
+                card.tvTake.setText(byGuardian ? "✓ 보호자가 복용 완료로 기록함" : "✓ 복용 완료 기록됨");
                 card.tvTake.setTextColor(ContextCompat.getColor(this, R.color.mc_muted));
             } else {
                 if (toMinutes(item.time) <= nowMinutes()) {

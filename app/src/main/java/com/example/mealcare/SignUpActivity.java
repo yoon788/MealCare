@@ -18,8 +18,8 @@ import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException;
 import com.google.firebase.auth.FirebaseAuthUserCollisionException;
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.FirebaseFirestoreException;
 
-/** Authentication 계정 생성 후 회원 정보와 공개 프로필을 함께 등록합니다. */
 public class SignUpActivity extends AppCompatActivity {
 
     private EditText etEmail, etPassword, etPasswordConfirm, etName;
@@ -44,7 +44,6 @@ public class SignUpActivity extends AppCompatActivity {
         rbGuardian = findViewById(R.id.rbGuardian);
         btnSignUp = findViewById(R.id.btnSignUp);
 
-        // 계정 유형 카드를 누르면 선택 (screen_01 계정 유형 선택 디자인)
         cardPatient.setOnClickListener(v -> selectRole(UserRepository.ROLE_PATIENT));
         cardGuardian.setOnClickListener(v -> selectRole(UserRepository.ROLE_CAREGIVER));
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
@@ -69,7 +68,6 @@ public class SignUpActivity extends AppCompatActivity {
         String confirm = etPasswordConfirm.getText().toString();
         String name = etName.getText().toString().trim();
 
-        // 입력 검사
         if (TextUtils.isEmpty(email) || TextUtils.isEmpty(password) || TextUtils.isEmpty(name)) {
             toast("모든 칸을 입력해 주세요.");
             return;
@@ -95,7 +93,6 @@ public class SignUpActivity extends AppCompatActivity {
                 .addOnFailureListener(e -> {
                     btnSignUp.setEnabled(true);
                     if (e instanceof FirebaseAuthUserCollisionException) {
-                        // Auth만 생성된 뒤 저장이 실패했으면 같은 계정을 확인하고 문서 생성을 재시도합니다.
                         FirebaseUser current = auth.getCurrentUser();
                         if (current == null || !email.equalsIgnoreCase(current.getEmail())) {
                             toast("이미 가입된 이메일입니다. 로그인해 주세요.");
@@ -125,8 +122,16 @@ public class SignUpActivity extends AppCompatActivity {
                     AuthRouter.goHome(this, user.getUid(), () -> btnSignUp.setEnabled(true));
                 })
                 .addOnFailureListener(e -> {
-                    btnSignUp.setEnabled(true);
-                    toast("회원 정보 저장 실패: " + e.getMessage());
+                    if (e instanceof FirebaseFirestoreException
+                            && ((FirebaseFirestoreException) e).getCode() == FirebaseFirestoreException.Code.ALREADY_EXISTS) {
+                        btnSignUp.setEnabled(true);
+                        toast("회원 정보 저장 실패: " + e.getMessage());
+                        return;
+                    }
+                    user.delete().addOnCompleteListener(task -> {
+                        btnSignUp.setEnabled(true);
+                        toast("회원 정보 저장에 실패해 가입을 취소했습니다. 다시 시도해 주세요.");
+                    });
                 });
     }
 

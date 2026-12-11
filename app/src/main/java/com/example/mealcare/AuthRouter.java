@@ -7,10 +7,6 @@ import android.widget.Toast;
 import com.example.mealcare.data.UserRepository;
 import com.google.firebase.auth.FirebaseAuth;
 
-/**
- * 로그인된 사용자의 역할을 읽어서 환자 홈 / 보호자 홈으로 보내주는 도우미.
- * 로그인, 자동 로그인, 회원가입 직후에 공통으로 사용한다.
- */
 public class AuthRouter {
 
     public static void goHome(Activity activity, String uid, Runnable onFail) {
@@ -39,7 +35,6 @@ public class AuthRouter {
                 });
     }
 
-    /** 2.1 로그아웃: 로그아웃 후 로그인 화면으로 이동 (뒤로가기로 돌아올 수 없게 스택 비움) */
     public static void logout(Activity activity) {
         FirebaseAuth.getInstance().signOut();
         Intent intent = new Intent(activity, LoginActivity.class);

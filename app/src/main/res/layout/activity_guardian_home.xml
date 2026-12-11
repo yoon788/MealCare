@@ -38,18 +38,6 @@
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="보호자 대리 입력" android:textColor="@color/mc_text" android:textSize="16sp" android:textStyle="bold" android:layout_weight="1" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="기록하기 ›" android:textColor="@color/mc_primary" android:textSize="11sp" android:textStyle="bold" />
             </LinearLayout>
-            <LinearLayout android:id="@+id/btnProxyMeal" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:layout_marginTop="0dp" android:layout_marginBottom="8dp" android:padding="12dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_icon_tile" android:padding="8dp">
-                        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_check" android:tint="@color/mc_primary" android:contentDescription="check" android:layout_marginEnd="0dp" />
-                    </LinearLayout>
-                    <Space android:layout_width="11dp" android:layout_height="1dp" />
-                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:orientation="vertical" android:layout_weight="1">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="식사·결식 대신 기록" android:textColor="@color/mc_text" android:textSize="13sp" android:textStyle="bold" android:layout_marginBottom="4dp" />
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="환자의 식사 상태를 대리로 작성합니다." android:textColor="@color/mc_muted" android:textSize="11sp" />
-                    </LinearLayout>
-                </LinearLayout>
-            </LinearLayout>
             <LinearLayout android:id="@+id/btnProxyMed" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:layout_marginTop="0dp" android:layout_marginBottom="8dp" android:padding="12dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
                     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_icon_tile" android:padding="8dp">

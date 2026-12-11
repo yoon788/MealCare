@@ -23,14 +23,17 @@ import com.example.mealcare.data.model.CareLink;
 import com.example.mealcare.data.model.MealRecord;
 import com.example.mealcare.data.model.MedicationPlans;
 import com.example.mealcare.data.model.MedicationRecord;
+import com.example.mealcare.data.model.Permission;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.Source;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -75,12 +78,8 @@ public class GuardianHomeActivity extends AppCompatActivity {
         });
         findViewById(R.id.btnLogout).setOnClickListener(v -> AuthRouter.logout(this));
 
-        // 대리 기록
         findViewById(R.id.btnProxyMed).setOnClickListener(v -> openProxyRecord(null, null));
-        findViewById(R.id.btnProxyMeal).setOnClickListener(v ->
-                Toast.makeText(this, "식사 기록은 환자 본인만 입력할 수 있습니다.", Toast.LENGTH_SHORT).show());
 
-        // 연결된 환자가 없어도 보호자 본인 계정으로 게시글 목록을 엽니다.
         findViewById(R.id.navCommunity).setOnClickListener(v ->
                 CommunityMainActivity.openFromHome(this, uid));
 
@@ -127,36 +126,69 @@ public class GuardianHomeActivity extends AppCompatActivity {
 
     private void loadPatients() {
         careLinks.getMyCareLinks()
-                .addOnSuccessListener(links -> {
-                    myLinks = links;
+                .addOnSuccessListener(links -> showLinks(links, false))
+                .addOnFailureListener(e -> loadCachedLinks());
+    }
 
-                    if (links.isEmpty()) {
-                        tvPatients.setText("아직 연결된 환자가 없습니다. 초대 코드를 입력하세요.");
-                        btnLink.setText("연결하기");
-
-                        tvMealCount.setText("-");
-                        tvMedUnconfirmed.setText("-");
-                        showText(mealList, "연결된 환자가 없습니다.");
-                        showText(medList, "연결된 환자가 없습니다.");
-
-                        stopListening();
-                        return;
+    private void loadCachedLinks() {
+        String uid = FirebaseAuth.getInstance().getCurrentUser().getUid();
+        FirebaseFirestore.getInstance().collection("careLinks")
+                .whereEqualTo("caregiverUid", uid)
+                .whereEqualTo("status", "active")
+                .get(Source.CACHE)
+                .addOnSuccessListener(snapshot -> {
+                    List<CareLink> links = new ArrayList<>();
+                    for (DocumentSnapshot doc : snapshot) {
+                        CareLink link = doc.toObject(CareLink.class);
+                        if (link == null || link.getPatientUid() == null) continue;
+                        link.setLinkId(doc.getId());
+                        Permission p = link.getPermissions() != null ? link.getPermissions() : new Permission();
+                        p.setReadMeals(Boolean.TRUE.equals(p.getReadMeals()));
+                        p.setReadMedications(Boolean.TRUE.equals(p.getReadMedications()));
+                        p.setRecordMedication(p.getReadMedications() && Boolean.TRUE.equals(p.getRecordMedication()));
+                        link.setPermissions(p);
+                        links.add(link);
                     }
-                    loadSummary(links.get(0));
-                    loadMeals(links.get(0));
-                    loadMeds(links.get(0));
-                    listenToday(links.get(0));
+                    showLinks(links, true);
+                })
+                .addOnFailureListener(e ->
+                        tvPatients.setText("네트워크에 연결할 수 없습니다. 연결 후 다시 시도하세요."));
+    }
 
-                    List<Task<String>> tasks = new ArrayList<>();
-                    for (CareLink link : links) {
-                        tasks.add(users.getNickname(link.getPatientUid()));
-                    }
-                    Tasks.<String>whenAllSuccess(tasks).addOnSuccessListener(names -> {
-                        patientName = names.get(0);
-                        tvPatients.setText(String.join(", ", names) + " · 식사와 복약 기록을 공유 중입니다.");
-                        btnLink.setText("연결 해제");
-                    });
-                });
+    private void showLinks(List<CareLink> links, boolean offline) {
+        myLinks = links;
+
+        if (links.isEmpty()) {
+            tvPatients.setText(offline ? "오프라인 상태입니다. 네트워크 연결을 확인하세요."
+                    : "아직 연결된 환자가 없습니다. 초대 코드를 입력하세요.");
+            btnLink.setText("연결하기");
+
+            tvMealCount.setText("-");
+            tvMedUnconfirmed.setText("-");
+            showText(mealList, "연결된 환자가 없습니다.");
+            showText(medList, "연결된 환자가 없습니다.");
+
+            stopListening();
+            return;
+        }
+        loadSummary(links.get(0));
+        loadMeals(links.get(0));
+        loadMeds(links.get(0));
+        listenToday(links.get(0));
+        btnLink.setText("연결 해제");
+        if (offline) {
+            tvPatients.setText("오프라인 상태 · 마지막으로 저장된 기록을 표시합니다.");
+        }
+
+        List<Task<String>> tasks = new ArrayList<>();
+        for (CareLink link : links) {
+            tasks.add(users.getNickname(link.getPatientUid()));
+        }
+        Tasks.<String>whenAllSuccess(tasks).addOnSuccessListener(names -> {
+            patientName = names.get(0);
+            tvPatients.setText(String.join(", ", names)
+                    + (offline ? " · 오프라인 (저장된 기록 표시 중)" : " · 식사와 복약 기록을 공유 중입니다."));
+        });
     }
 
     private void loadSummary(CareLink link) {
@@ -167,7 +199,8 @@ public class GuardianHomeActivity extends AppCompatActivity {
             new MealRecordRepository(patientUid).getStatistics(today, today)
                     .addOnSuccessListener(stats -> {
                         tvMealCount.setText(stats.getCompletedCount() + "회");
-                    });
+                    })
+                    .addOnFailureListener(e -> countMealsFromCache(patientUid, today));
         } else {
             tvMealCount.setText("권한 없음");
         }
@@ -176,10 +209,37 @@ public class GuardianHomeActivity extends AppCompatActivity {
             new MedicationRecordRepository(patientUid).getStatistics(today, today)
                     .addOnSuccessListener(stats -> {
                         tvMedUnconfirmed.setText(stats.getUnconfirmedCount() + "회");
-                    });
+                    })
+                    .addOnFailureListener(e -> countMedsFromCache(patientUid, today));
         } else {
             tvMedUnconfirmed.setText("권한 없음");
         }
+    }
+
+    private void countMealsFromCache(String patientUid, String today) {
+        new MealRecordRepository(patientUid).getRecords(today)
+                .addOnSuccessListener(records -> {
+                    int count = 0;
+                    for (MealRecord r : records) {
+                        if ("completed".equals(r.getStatus())) count++;
+                    }
+                    tvMealCount.setText(count + "회");
+                })
+                .addOnFailureListener(e -> tvMealCount.setText("-"));
+    }
+
+    private void countMedsFromCache(String patientUid, String today) {
+        Task<List<MedicationPlans>> plansTask = new MedicationPlanRepository(patientUid).getPlans();
+        Task<List<MedicationRecord>> recordsTask = new MedicationRecordRepository(patientUid).getRecords(today);
+        Tasks.whenAllSuccess(plansTask, recordsTask)
+                .addOnSuccessListener(result -> {
+                    int count = 0;
+                    for (TodayDose d : TodayDose.build(plansTask.getResult(), recordsTask.getResult(), today)) {
+                        if (d.record == null) count++;
+                    }
+                    tvMedUnconfirmed.setText(count + "회");
+                })
+                .addOnFailureListener(e -> tvMedUnconfirmed.setText("-"));
     }
 
     private void loadMeals(CareLink link) {
@@ -223,7 +283,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
                 MedicationRecord r = d.record;
                 if (r == null) {
                     View card = addCard(medList, R.drawable.mc_ic_pill, d.drugName, d.time, "대기", false);
-                    card.setOnClickListener(v -> openProxyRecord(d.planId, d.slotId)); // 누르면 바로 대리 기록
+                    card.setOnClickListener(v -> openProxyRecord(d.planId, d.slotId));
                 } else if ("taken".equals(r.getStatus())) {
                     String time = r.getTakenAt() != null ? hhmm(r.getTakenAt()) + " · " : "";
                     addCard(medList, R.drawable.mc_ic_pill, d.drugName, time + "복용 완료" + proxyText(r), "완료", true);

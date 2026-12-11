@@ -203,8 +203,12 @@ public class PatientHomeActivity extends AppCompatActivity {
                 }
                 if (time == null) continue;
 
-                String status = taken.containsKey(p.getPlanId() + "|" + s.getSlotId()) ? "완료"
+                MedicationRecord rec = taken.get(p.getPlanId() + "|" + s.getSlotId());
+                String status = rec != null ? "완료"
                         : toMinutes(time) <= nowMinutes() ? "미확인" : "예정";
+                if (rec != null && rec.getCreatedByUid() != null && !rec.getCreatedByUid().equals(uid)) {
+                    desc += " · 보호자 기록";
+                }
                 rows.add(new String[]{time, name, desc, status});
             }
         }

@@ -32,7 +32,6 @@ public class LoginActivity extends AppCompatActivity {
         findViewById(R.id.btnGoSignUp).setOnClickListener(v ->
                 startActivity(new Intent(this, SignUpActivity.class)));
 
-        // 자동 로그인: Firebase가 로그인 상태를 기기에 기억하고 있으면 바로 홈으로 이동
         FirebaseUser user = auth.getCurrentUser();
         if (user != null) {
             btnLogin.setEnabled(false);
@@ -49,7 +48,7 @@ public class LoginActivity extends AppCompatActivity {
             return;
         }
 
-        btnLogin.setEnabled(false); // 중복 클릭 방지
+        btnLogin.setEnabled(false);
         auth.signInWithEmailAndPassword(email, password)
                 .addOnSuccessListener(result ->
                         AuthRouter.goHome(this, result.getUser().getUid(), () -> btnLogin.setEnabled(true)))

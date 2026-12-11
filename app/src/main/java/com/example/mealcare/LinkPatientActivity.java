@@ -22,7 +22,6 @@ public class LinkPatientActivity extends AppCompatActivity {
     private View cardPatient;
     private Button btnConnect;
 
-    // 코드 확인이 끝난 상태에서만 값이 들어 있음
     private String checkedCode, checkedPatientName;
 
     @Override
@@ -39,7 +38,6 @@ public class LinkPatientActivity extends AppCompatActivity {
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
-        // 코드를 고치면 다시 확인 단계로 돌아감
         etCode.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
