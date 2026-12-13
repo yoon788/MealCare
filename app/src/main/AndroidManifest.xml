@@ -65,7 +65,6 @@
             android:name=".MedicationAlarmReceiver"
             android:exported="false" />
         <activity android:name=".DailyRecordActivity" android:exported="false" />
-        <activity android:name=".WeeklyStatisticsActivity" android:exported="false" />
         <activity
             android:name=".testcode.TestLogIn"
             android:exported="true"

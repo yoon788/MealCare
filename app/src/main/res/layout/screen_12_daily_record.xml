@@ -3,36 +3,56 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="16dp">
         <ImageView android:id="@+id/btnBack" android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/mc_ic_back" app:tint="@color/mc_dark" android:contentDescription="back" android:layout_marginEnd="14dp" />
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:text="식사 · 복약 기록" android:textColor="@color/mc_text" android:textSize="16sp" android:textStyle="bold" android:layout_weight="1" />
-        <TextView android:id="@+id/btnWeekly" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="주간 통계 ›" android:textColor="@color/mc_primary" android:textSize="11sp" android:textStyle="bold" />
     </LinearLayout>
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/mc_line" />
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true" android:clipToPadding="false">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:layout_marginBottom="12dp" android:padding="14dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="14dp">
-                    <TextView android:id="@+id/btnPrevWeek" android:layout_width="36dp" android:layout_height="28dp" android:text="‹" android:textColor="@color/mc_primary" android:textSize="20sp" android:gravity="center" />
-                    <TextView android:id="@+id/tvMonth" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/mc_text" android:textSize="13sp" android:textStyle="bold" android:gravity="center" />
-                    <TextView android:id="@+id/btnNextWeek" android:layout_width="36dp" android:layout_height="28dp" android:text="›" android:textColor="@color/mc_primary" android:textSize="20sp" android:gravity="center" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+            <!-- 주간 / 일별 전환 -->
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@drawable/mc_card" android:padding="3dp" android:layout_marginBottom="12dp">
+                <TextView android:id="@+id/tabWeekly" android:layout_width="0dp" android:layout_weight="1" android:layout_height="34dp" android:text="주간" android:gravity="center" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/mc_white" android:background="@drawable/mc_seg_on" />
+                <TextView android:id="@+id/tabDaily" android:layout_width="0dp" android:layout_weight="1" android:layout_height="34dp" android:text="일별" android:gravity="center" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/mc_muted" android:background="@android:color/transparent" />
+            </LinearLayout>
+            <!-- 주 이동 (두 화면 공통) -->
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="12dp">
+                <TextView android:id="@+id/btnPrevWeek" android:layout_width="40dp" android:layout_height="32dp" android:text="‹" android:textColor="@color/mc_primary" android:textSize="22sp" android:gravity="center" />
+                <TextView android:id="@+id/tvWeekRange" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/mc_text" android:textSize="14sp" android:textStyle="bold" android:gravity="center" />
+                <TextView android:id="@+id/btnNextWeek" android:layout_width="40dp" android:layout_height="32dp" android:text="›" android:textColor="@color/mc_primary" android:textSize="22sp" android:gravity="center" />
+            </LinearLayout>
+
+            <!-- ===== 주간: 약별 복용 O/X, 식사 시간 그래프 ===== -->
+            <LinearLayout android:id="@+id/weeklySection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:padding="14dp" android:layout_marginBottom="12dp">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="💊 약별 복용" android:textColor="@color/mc_text" android:textSize="14sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="O 복용 · X 놓침" android:textColor="@color/mc_muted" android:textSize="10sp" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/medGrid" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
                 </LinearLayout>
-                <LinearLayout android:id="@+id/weekStrip" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card" android:padding="14dp" android:layout_marginBottom="12dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🍽 식사 시간 (예정 vs 실제)" android:textColor="@color/mc_text" android:textSize="14sp" android:textStyle="bold" android:layout_marginBottom="8dp" />
+                    <com.example.mealcare.MealChartView android:id="@+id/mealChart" android:layout_width="match_parent" android:layout_height="180dp" />
+                    <TextView android:id="@+id/tvChartNote" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="점선 예정 시각 · ● 실제 식사 · ○ 결식" android:textColor="@color/mc_muted" android:textSize="10sp" android:layout_marginTop="6dp" />
+                </LinearLayout>
             </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="8dp" android:layout_marginBottom="10dp">
-                <TextView android:id="@+id/tvSelectedDate" android:layout_width="0dp" android:layout_height="wrap_content" android:textColor="@color/mc_text" android:textSize="16sp" android:textStyle="bold" android:layout_weight="1" />
-                <TextView android:id="@+id/tvRecordCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/mc_primary" android:textSize="11sp" android:textStyle="bold" />
+
+            <!-- ===== 일별: 날짜를 골라 그날 기록 목록 ===== -->
+            <LinearLayout android:id="@+id/dailySection" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                <LinearLayout android:id="@+id/weekStrip" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/mc_card" android:padding="10dp" android:layout_marginBottom="12dp" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                    <TextView android:id="@+id/tvSelectedDate" android:layout_width="0dp" android:layout_height="wrap_content" android:textColor="@color/mc_text" android:textSize="16sp" android:textStyle="bold" android:layout_weight="1" />
+                    <TextView android:id="@+id/tvRecordCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/mc_primary" android:textSize="11sp" android:textStyle="bold" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+                    <TextView android:id="@+id/chipAll" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="전체 기록" android:textColor="@color/mc_primary" android:textSize="10sp" android:textStyle="bold" android:background="@drawable/mc_chip_mint" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp" />
+                    <Space android:layout_width="6dp" android:layout_height="1dp" />
+                    <TextView android:id="@+id/chipMeal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="식사" android:textColor="@color/mc_muted" android:textSize="10sp" android:textStyle="bold" android:background="@drawable/mc_chip_gray" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp" />
+                    <Space android:layout_width="6dp" android:layout_height="1dp" />
+                    <TextView android:id="@+id/chipMed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="복약" android:textColor="@color/mc_muted" android:textSize="10sp" android:textStyle="bold" android:background="@drawable/mc_chip_gray" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/recordList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                <TextView android:id="@+id/tvEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="이 날짜에는 기록이 없어요." android:textColor="@color/mc_muted" android:textSize="12sp" android:padding="12dp" android:gravity="center" android:visibility="gone" />
+                <Button android:id="@+id/btnAddRecord" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:layout_marginBottom="8dp" android:minHeight="0dp" android:text="+ 오늘 식사·복약 기록하기" android:textAllCaps="false" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/mc_white" android:backgroundTint="@color/mc_primary" />
             </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
-                <TextView android:id="@+id/chipAll" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="전체 기록" android:textColor="@color/mc_primary" android:textSize="10sp" android:textStyle="bold" android:background="@drawable/mc_chip_mint" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp" />
-                <Space android:layout_width="6dp" android:layout_height="1dp" />
-                <TextView android:id="@+id/chipMeal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="식사" android:textColor="@color/mc_muted" android:textSize="10sp" android:textStyle="bold" android:background="@drawable/mc_chip_gray" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp" />
-                <Space android:layout_width="6dp" android:layout_height="1dp" />
-                <TextView android:id="@+id/chipMed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="복약" android:textColor="@color/mc_muted" android:textSize="10sp" android:textStyle="bold" android:background="@drawable/mc_chip_gray" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp" />
-            </LinearLayout>
-            <LinearLayout android:id="@+id/recordList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
-            <TextView android:id="@+id/tvEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="이 날짜에는 기록이 없어요." android:textColor="@color/mc_muted" android:textSize="12sp" android:padding="12dp" android:gravity="center" android:visibility="gone" />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/mc_card_blue" android:layout_marginTop="4dp" android:layout_marginBottom="12dp" android:padding="12dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="위의 날짜를 누르면 그날의 식사·복약 기록을 볼 수 있어요. ‹ › 로 지난주·다음 주로 이동해요." android:textColor="@color/mc_muted" android:textSize="11sp" android:lineSpacingExtra="3dp" />
-            </LinearLayout>
-            <Button android:id="@+id/btnAddRecord" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="8dp" android:minHeight="0dp" android:text="+ 오늘 식사·복약 기록하기" android:textAllCaps="false" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/mc_white" android:backgroundTint="@color/mc_primary" />
         </LinearLayout>
     </ScrollView>
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/mc_line" />
