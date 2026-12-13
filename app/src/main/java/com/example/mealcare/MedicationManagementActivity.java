@@ -362,7 +362,10 @@ public class MedicationManagementActivity extends AppCompatActivity {
 
         for (DoseItem item : items) {
             String planId = item.plan.getPlanId(), slotId = item.slot.getSlotId();
-            if (isTaken(item) || !MedicationAlarmReceiver.isOn(item.plan) || toMinutes(item.time) <= nowMinutes()) {
+            // 결식한 끼니의 식후 약은 빈속 복용을 막기 위해 알림 취소
+            boolean skippedAfterMeal = isShiftTarget(item.slot) && skippedMeals.contains(item.slot.getMealPlanId());
+            if (isTaken(item) || skippedAfterMeal || !MedicationAlarmReceiver.isOn(item.plan)
+                    || toMinutes(item.time) <= nowMinutes()) {
                 MedicationAlarmReceiver.cancel(this, planId, slotId);
             } else {
                 MedicationAlarmReceiver.schedule(this, planId, slotId, item.drugName,

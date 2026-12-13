@@ -248,6 +248,7 @@ public class PatientHomeActivity extends AppCompatActivity {
                         }
                     } else if (skipped.containsKey(mealId)) {
                         d.tag += " · 결식";
+                        d.skippedMeal = offset >= 0;   // 결식한 끼니의 식후 약은 알림 안 함
                     }
                 }
                 MedicationRecord rec = taken.get(d.planId + "|" + d.slotId);
@@ -259,7 +260,7 @@ public class PatientHomeActivity extends AppCompatActivity {
                 doses.add(d);
 
                 // 홈만 열어도 오늘 남은 약 알림이 예약되도록 (복약 관리 화면과 같은 기준)
-                if ("예정".equals(d.status) && MedicationAlarmReceiver.isOn(p)) {
+                if ("예정".equals(d.status) && !d.skippedMeal && MedicationAlarmReceiver.isOn(p)) {
                     MedicationAlarmReceiver.schedule(this, d.planId, d.slotId, name,
                             d.tag + " · " + d.time, d.time);
                 } else {
@@ -285,6 +286,7 @@ public class PatientHomeActivity extends AppCompatActivity {
     private static class Dose {
         String planId, slotId, name, time, tag, status, group;
         String shiftFrom, shiftBase;   // Auto Shift로 옮겨졌으면 원래 시각과 기준 식사
+        boolean skippedMeal;           // 결식한 끼니의 식후 약
     }
 
     // 식사 무관 약은 시각이 가까운 끼니 묶음에 넣음 (11시 전 아침, 16시 전 점심, 그 뒤 저녁)
