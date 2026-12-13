@@ -19,7 +19,7 @@ import com.example.mealcare.data.model.MedicationPlans;
 import java.util.Calendar;
 import java.util.Map;
 
-// 예약한 복용 시각이 되면 실행되어 휴대폰 알림을 띄움
+// 예약한 복용 시각·식사 시각이 되면 실행되어 휴대폰 알림을 띄움
 // 복약 관리 화면과 환자 홈에서 같은 방식으로 예약하도록 예약·취소 함수도 여기에 모음
 public class MedicationAlarmReceiver extends BroadcastReceiver {
 
@@ -27,12 +27,23 @@ public class MedicationAlarmReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        show(context, intent.getIntExtra("notificationId", 0),
-                intent.getStringExtra("drugName") + " 드실 시간이에요", intent.getStringExtra("detail"));
+        int id = intent.getIntExtra("notificationId", 0);
+        if ("meal".equals(intent.getStringExtra("type"))) {
+            // 식사 시간 알림: 누르면 홈 화면 (식사 완료를 누르도록)
+            show(context, id, "🍽 " + intent.getStringExtra("mealName") + " 드실 시간이에요",
+                    "식사하시고 '식사 완료'를 눌러 주세요. 약 시간이 식사에 맞춰져요.", PatientHomeActivity.class);
+        } else {
+            show(context, id, "💊 약 드실 시간이에요",
+                    shortName(intent.getStringExtra("drugName")) + " · " + intent.getStringExtra("detail"));
+        }
     }
 
     // 휴대폰 알림 띄우기. 누르면 복약 관리 화면이 열림
     public static void show(Context context, int id, String title, String text) {
+        show(context, id, title, text, MedicationManagementActivity.class);
+    }
+
+    public static void show(Context context, int id, String title, String text, Class<?> openScreen) {
         if (Build.VERSION.SDK_INT >= 33
                 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return;
@@ -43,9 +54,9 @@ public class MedicationAlarmReceiver extends BroadcastReceiver {
             context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
 
-        Intent open = new Intent(context, MedicationManagementActivity.class);
+        Intent open = new Intent(context, openScreen);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent content = PendingIntent.getActivity(context, 0, open,
+        PendingIntent content = PendingIntent.getActivity(context, id, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
@@ -69,6 +80,11 @@ public class MedicationAlarmReceiver extends BroadcastReceiver {
         PendingIntent pi = PendingIntent.getBroadcast(context, id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        setAlarm(context, pi, hhmm);
+    }
+
+    // 오늘 hhmm에 정확히 울리도록 예약 (정확한 알람 권한이 없으면 근사 시각)
+    private static void setAlarm(Context context, PendingIntent pi, String hhmm) {
         String[] p = hhmm.split(":");
         Calendar c = Calendar.getInstance();
         c.set(Calendar.HOUR_OF_DAY, Integer.parseInt(p[0]));
@@ -82,6 +98,32 @@ public class MedicationAlarmReceiver extends BroadcastReceiver {
         } else {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.getTimeInMillis(), pi);
         }
+    }
+
+    // 식사 예정 시각에 "OO 드실 시간이에요" 알림 예약 (식사 계획마다 하나, 다시 예약하면 덮어씀)
+    public static void scheduleMeal(Context context, String mealPlanId, String mealName, String hhmm) {
+        int id = ("meal|" + mealPlanId).hashCode();
+        Intent intent = new Intent(context, MedicationAlarmReceiver.class);
+        intent.putExtra("type", "meal");
+        intent.putExtra("notificationId", id);
+        intent.putExtra("mealName", mealName);
+        PendingIntent pi = PendingIntent.getBroadcast(context, id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        setAlarm(context, pi, hhmm);
+    }
+
+    public static void cancelMeal(Context context, String mealPlanId) {
+        int id = ("meal|" + mealPlanId).hashCode();
+        PendingIntent pi = PendingIntent.getBroadcast(context, id, new Intent(context, MedicationAlarmReceiver.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        ((AlarmManager) context.getSystemService(Context.ALARM_SERVICE)).cancel(pi);
+    }
+
+    // 식약처 제품명은 길어서 짧게: "다이아벡스정500밀리그램(메트포르민염산염)" → "다이아벡스정 500mg"
+    public static String shortName(String name) {
+        if (name == null) return "약";
+        String n = name.replaceAll("\\(.*?\\)", "").replace("밀리그램", "mg").replace("마이크로그램", "μg").trim();
+        return n.replaceAll("([가-힣])(\\d)", "$1 $2");
     }
 
     public static void cancel(Context context, String planId, String slotId) {

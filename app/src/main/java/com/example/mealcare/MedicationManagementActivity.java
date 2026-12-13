@@ -350,6 +350,16 @@ public class MedicationManagementActivity extends AppCompatActivity {
      * 이미 먹은 약, 시각이 지난 약, 알림을 끈 약은 예약 취소
      */
     private void scheduleAlarms() {
+        // 식사 알림: 아직 기록 안 한 식사만 예정 시각에 알림
+        for (String mealId : mealTimes.keySet()) {
+            boolean recorded = actualMealTimes.containsKey(mealId) || skippedMeals.contains(mealId);
+            if (!recorded && toMinutes(mealTimes.get(mealId)) > nowMinutes()) {
+                MedicationAlarmReceiver.scheduleMeal(this, mealId, mealNameOf(mealId), mealTimes.get(mealId));
+            } else {
+                MedicationAlarmReceiver.cancelMeal(this, mealId);
+            }
+        }
+
         for (DoseItem item : items) {
             String planId = item.plan.getPlanId(), slotId = item.slot.getSlotId();
             if (isTaken(item) || !MedicationAlarmReceiver.isOn(item.plan) || toMinutes(item.time) <= nowMinutes()) {

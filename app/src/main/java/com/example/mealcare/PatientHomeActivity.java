@@ -200,6 +200,13 @@ public class PatientHomeActivity extends AppCompatActivity {
             String status = actualTimes.containsKey(id) ? "✓ " + actualTimes.get(id)
                     : skipped.containsKey(id) ? "결식" : "예정";
             addMealCell(id, mealNames.get(id), mealTimes.get(id), status);
+
+            // 아직 기록 안 한 식사는 예정 시각에 "OO 드실 시간이에요" 알림
+            if ("예정".equals(status) && toMinutes(mealTimes.get(id)) > nowMinutes()) {
+                MedicationAlarmReceiver.scheduleMeal(this, id, mealNames.get(id), mealTimes.get(id));
+            } else {
+                MedicationAlarmReceiver.cancelMeal(this, id);
+            }
         }
         if (mealIds.isEmpty()) addEmpty(homeMealList, "약을 등록하면 식사 일정이 만들어져요.");
 
@@ -339,10 +346,8 @@ public class PatientHomeActivity extends AppCompatActivity {
         take.setOnClickListener(v -> takeDose(target));
     }
 
-    // 식약처 제품명은 길어서 카드에는 짧게: "다이아벡스정500밀리그램(메트포르민염산염)" → "다이아벡스정 500mg"
     private String shortName(String name) {
-        String n = name.replaceAll("\\(.*?\\)", "").replace("밀리그램", "mg").replace("마이크로그램", "μg").trim();
-        return n.replaceAll("([가-힣])(\\d)", "$1 $2");
+        return MedicationAlarmReceiver.shortName(name);
     }
 
     // 복약 관리 화면과 같은 방식으로 복용 완료 저장 (실제 복용 시각 포함)
