@@ -297,8 +297,10 @@ public class PatientHomeActivity extends AppCompatActivity {
         }
         card.setVisibility(View.VISIBLE);
         TextView label = findViewById(R.id.tvNextLabel);
-        TextView name = findViewById(R.id.tvNextName);
+        TextView left = findViewById(R.id.tvNextLeft);
         TextView time = findViewById(R.id.tvNextTime);
+        TextView tag = findViewById(R.id.tvNextTag);
+        TextView name = findViewById(R.id.tvNextName);
         TextView shift = findViewById(R.id.tvNextShift);
         TextView take = findViewById(R.id.btnNextTake);
 
@@ -310,20 +312,24 @@ public class PatientHomeActivity extends AppCompatActivity {
             }
         }
         if (next == null) {
-            label.setText("오늘 복약");
-            name.setText("오늘 남은 약이 없어요");
-            time.setText("수고하셨어요");
+            label.setText("🎉 오늘 복약 끝");
+            left.setText("");
+            time.setText("완료");
+            tag.setText("");
+            name.setText("오늘 먹을 약을 모두 챙겼어요");
             shift.setVisibility(View.GONE);
             take.setVisibility(View.GONE);
             return;
         }
 
-        int left = toMinutes(next.time) - nowMinutes();
-        label.setText("다음 복약 · " + next.tag);
-        name.setText(next.name);
-        time.setText(next.time + "  ·  " + (left >= 60 ? left / 60 + "시간 " + left % 60 + "분" : left + "분") + " 남음");
+        int min = toMinutes(next.time) - nowMinutes();
+        label.setText("💊 다음 복약");
+        left.setText(min >= 60 ? min / 60 + "시간 " + min % 60 + "분 후" : min + "분 후");
+        time.setText(next.time);
+        tag.setText(next.tag);
+        name.setText(shortName(next.name));
         if (next.shiftFrom != null) {
-            shift.setText("⚡ " + next.shiftBase + " 식사에 맞춰 조정 (원래 " + next.shiftFrom + ")");
+            shift.setText("🍽 " + next.shiftBase + " 식사 기준 · 원래 " + next.shiftFrom);
             shift.setVisibility(View.VISIBLE);
         } else {
             shift.setVisibility(View.GONE);
@@ -331,6 +337,12 @@ public class PatientHomeActivity extends AppCompatActivity {
         Dose target = next;
         take.setVisibility(View.VISIBLE);
         take.setOnClickListener(v -> takeDose(target));
+    }
+
+    // 식약처 제품명은 길어서 카드에는 짧게: "다이아벡스정500밀리그램(메트포르민염산염)" → "다이아벡스정 500mg"
+    private String shortName(String name) {
+        String n = name.replaceAll("\\(.*?\\)", "").replace("밀리그램", "mg").replace("마이크로그램", "μg").trim();
+        return n.replaceAll("([가-힣])(\\d)", "$1 $2");
     }
 
     // 복약 관리 화면과 같은 방식으로 복용 완료 저장 (실제 복용 시각 포함)
@@ -348,7 +360,7 @@ public class PatientHomeActivity extends AppCompatActivity {
                     return Tasks.forException(new IllegalStateException("저장한 복약 기록을 찾을 수 없습니다."));
                 })
                 .addOnSuccessListener(rev -> {
-                    Toast.makeText(this, d.name + " 복용 완료", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, shortName(d.name) + " 복용 완료", Toast.LENGTH_SHORT).show();
                     loadToday();
                 })
                 .addOnFailureListener(e -> {
@@ -448,7 +460,7 @@ public class PatientHomeActivity extends AppCompatActivity {
     private View doseRow(Dose d, LinearLayout parent) {
         View row = getLayoutInflater().inflate(R.layout.item_home_dose, parent, false);
         ((TextView) row.findViewById(R.id.tvDoseTime)).setText(d.time);
-        ((TextView) row.findViewById(R.id.tvDoseName)).setText(d.name);
+        ((TextView) row.findViewById(R.id.tvDoseName)).setText(shortName(d.name));
         ((TextView) row.findViewById(R.id.tvDoseTag)).setText(d.tag);
         if (d.shiftFrom != null) {
             TextView shift = row.findViewById(R.id.tvDoseShift);

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 다음 복약 카드: 앱 기본 초록(mc_primary)을 밝게 → 기본색으로 이어지는 그라데이션 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/mc_primary" />
-    <corners android:radius="18dp" />
+    <gradient android:angle="315" android:startColor="#4FA98C" android:endColor="@color/mc_primary" />
+    <corners android:radius="22dp" />
 </shape>

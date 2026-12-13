@@ -12,4 +12,5 @@
     <color name="mc_amber">#AD782C</color>
     <color name="mc_red">#B55B5B</color>
     <color name="mc_blue">#5B8493</color>
+    <color name="mc_next_dark">@color/mc_primary</color>
 </resources>
