@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 오늘 일정의 아침·점심·저녁 묶음 (왼쪽 색 띠) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@drawable/mc_card" android:layout_marginBottom="10dp">
+    <View android:id="@+id/groupBar" android:layout_width="5dp" android:layout_height="match_parent" android:layout_marginTop="10dp" android:layout_marginBottom="10dp" android:layout_marginStart="1dp" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="4dp">
+        <TextView android:id="@+id/tvGroupTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/mc_text" android:textSize="13sp" android:textStyle="bold" android:paddingBottom="6dp" />
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/mc_line" />
+        <LinearLayout android:id="@+id/groupItems" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+    </LinearLayout>
+</LinearLayout>

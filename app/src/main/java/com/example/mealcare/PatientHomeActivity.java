@@ -2,17 +2,22 @@ package com.example.mealcare;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.example.mealcare.community.CommunityMainActivity;
 import com.example.mealcare.data.CareLinkRepository;
+import com.example.mealcare.data.MealPlanRepository;
 import com.example.mealcare.data.MealRecordRepository;
 import com.example.mealcare.data.MedicationRecordRepository;
 import com.example.mealcare.data.UserRepository;
@@ -27,7 +32,9 @@ import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.firestore.DocumentChange;
 import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QuerySnapshot;
 
@@ -66,6 +73,8 @@ public class PatientHomeActivity extends AppCompatActivity {
         findViewById(R.id.btnInvite).setOnClickListener(v ->
                 startActivity(new Intent(this, InviteCodeActivity.class)));
         findViewById(R.id.btnLogout).setOnClickListener(v -> AuthRouter.logout(this));
+        findViewById(R.id.tvGuardianLine).setOnClickListener(v ->
+                startActivity(new Intent(this, InviteCodeActivity.class)));
 
         // 하단 커뮤니티 탭에서 게시글 목록을 엽니다. 뒤로 가면 이 환자 홈으로 돌아옵니다.
         findViewById(R.id.navCommunity).setOnClickListener(v ->
@@ -74,11 +83,34 @@ public class PatientHomeActivity extends AppCompatActivity {
         // 복약 관리 화면 연결
         findViewById(R.id.btnGoMedication).setOnClickListener(v -> openMedication(null));
         findViewById(R.id.navMedication).setOnClickListener(v -> openMedication(null));
+        findViewById(R.id.navRecord).setOnClickListener(v ->
+                startActivity(new Intent(this, DailyRecordActivity.class)));
+        findViewById(R.id.btnGoRecord).setOnClickListener(v ->
+                startActivity(new Intent(this, DailyRecordActivity.class)));
         findViewById(R.id.btnMealDone).setOnClickListener(v -> openMedication("done"));
         findViewById(R.id.btnMealSkip).setOnClickListener(v -> openMedication("skip"));
 
         users.getNickname(uid).addOnSuccessListener(name ->
                 tvWelcome.setText(name + " 환자님"));
+    }
+
+    // 보호자가 보낸 복약 알림 요청을 받아 휴대폰 알림으로 띄우고, 띄운 요청은 지움
+    // (화면이 보이는 동안 듣고, 그 사이 온 요청은 다음에 홈을 열 때 표시)
+    @Override
+    protected void onStart() {
+        super.onStart();
+        FirebaseFirestore.getInstance().collection("patients").document(uid).collection("nudges")
+                .addSnapshotListener(this, (snap, e) -> {
+                    if (snap == null) return;
+                    for (DocumentChange change : snap.getDocumentChanges()) {
+                        if (change.getType() != DocumentChange.Type.ADDED) continue;
+                        DocumentSnapshot doc = change.getDocument();
+                        MedicationAlarmReceiver.show(this, doc.getId().hashCode(),
+                                doc.getString("fromName") + "님이 복약을 확인해 달래요",
+                                doc.getString("message"));
+                        doc.getReference().delete();
+                    }
+                });
     }
 
     @Override
@@ -91,16 +123,23 @@ public class PatientHomeActivity extends AppCompatActivity {
     private void loadGuardians() {
         careLinks.getMyCareLinks()
                 .addOnSuccessListener(links -> {
+                    View card = findViewById(R.id.guardianCard);
+                    TextView line = findViewById(R.id.tvGuardianLine);
                     if (links.isEmpty()) {
                         tvGuardians.setText("아직 연결된 보호자가 없습니다.");
+                        card.setVisibility(View.VISIBLE);
+                        line.setVisibility(View.GONE);
                         return;
                     }
+                    card.setVisibility(View.GONE);
+                    line.setVisibility(View.VISIBLE);
                     List<Task<String>> tasks = new ArrayList<>();
                     for (CareLink link : links) {
                         tasks.add(users.getNickname(link.getCaregiverUid()));
                     }
                     Tasks.<String>whenAllSuccess(tasks).addOnSuccessListener(names -> {
                         tvGuardians.setText(String.join(", ", names) + " · 기록을 공유하고 있습니다.");
+                        line.setText("👤 " + String.join(", ", names) + " 님과 기록 공유 중  ›");
                     });
                 });
     }
@@ -153,29 +192,23 @@ public class PatientHomeActivity extends AppCompatActivity {
             }
         }
 
-        // 식사 일정
+        // 식사 예정: 아침·점심·저녁 칸 (누르면 시간 변경, 기록하면 실제 시각 표시)
         homeMealList.removeAllViews();
         List<String> mealIds = new ArrayList<>(mealTimes.keySet());
         Collections.sort(mealIds, (x, y) -> mealTimes.get(x).compareTo(mealTimes.get(y)));
         for (String id : mealIds) {
-            String planned = mealTimes.get(id);
-            if (actualTimes.containsKey(id)) {
-                addRow(homeMealList, R.drawable.mc_ic_clock, mealNames.get(id),
-                        "예정 " + planned + " · 실제 " + actualTimes.get(id), "완료", MINT);
-            } else if (skipped.containsKey(id)) {
-                addRow(homeMealList, R.drawable.mc_ic_clock, mealNames.get(id), planned + " · 식사를 걸렀어요", "결식", AMBER);
-            } else {
-                addRow(homeMealList, R.drawable.mc_ic_clock, mealNames.get(id), planned + " 예정", "예정", GRAY);
-            }
+            String status = actualTimes.containsKey(id) ? "✓ " + actualTimes.get(id)
+                    : skipped.containsKey(id) ? "결식" : "예정";
+            addMealCell(id, mealNames.get(id), mealTimes.get(id), status);
         }
         if (mealIds.isEmpty()) addEmpty(homeMealList, "약을 등록하면 식사 일정이 만들어져요.");
 
-        // 복약 일정 (식후 약은 실제 식사 시각 + N분으로 Auto Shift)
+        // 오늘 복약 (식후 약은 실제 식사 시각 + N분으로 Auto Shift)
         Map<String, MedicationRecord> taken = new HashMap<>();
         for (MedicationRecord r : doseRecords) {
             if ("taken".equals(r.getStatus())) taken.put(r.getPlanId() + "|" + r.getSlotId(), r);
         }
-        List<String[]> rows = new ArrayList<>();   // {시각, 약 이름, 설명, 상태}
+        List<Dose> doses = new ArrayList<>();
         int dow = todayDayOfWeek();
         for (MedicationPlans p : planSnap.toObjects(MedicationPlans.class)) {
             if (p.getDoseSlots() == null) continue;
@@ -183,48 +216,311 @@ public class PatientHomeActivity extends AppCompatActivity {
             for (DoseSlot s : p.getDoseSlots()) {
                 if (s.getDaysOfWeek() != null && !s.getDaysOfWeek().contains(dow)) continue;
                 int offset = s.getOffsetMinutes() != null ? s.getOffsetMinutes() : 0;
-                String mealId = s.getMealPlanId();
-                String time, desc;
+                Dose d = new Dose();
+                d.planId = p.getPlanId();
+                d.slotId = s.getSlotId();
+                d.name = name;
 
                 if ("fixed".equals(s.getTimingType())) {
-                    time = s.getLocalTime();
-                    desc = "식사 무관 · " + time;
+                    d.time = s.getLocalTime();
+                    if (d.time == null) continue;
+                    d.tag = "시간 고정";
+                    d.group = groupByTime(d.time, mealIds);
                 } else {
+                    String mealId = s.getMealPlanId();
                     if (mealTimes.get(mealId) == null) continue;
                     String planned = toTime(toMinutes(mealTimes.get(mealId)) + offset);
-                    String when = mealNames.get(mealId) + (offset < 0 ? " 식전 " : " 식후 ") + Math.abs(offset) + "분";
+                    d.tag = (offset < 0 ? "식전 " : "식후 ") + Math.abs(offset) + "분";
+                    d.group = mealId;
+                    d.time = planned;
                     if (offset >= 0 && actualTimes.containsKey(mealId)) {
-                        time = toTime(toMinutes(actualTimes.get(mealId)) + offset);
-                        desc = when + " · " + time + (time.equals(planned) ? "" : " (Auto Shift, 원래 " + planned + ")");
-                    } else {
-                        time = planned;
-                        desc = when + " · " + time + (skipped.containsKey(mealId) ? " · 결식" : "");
+                        d.time = toTime(toMinutes(actualTimes.get(mealId)) + offset);
+                        if (!d.time.equals(planned)) {
+                            d.shiftFrom = planned;
+                            d.shiftBase = mealNames.get(mealId) + " " + actualTimes.get(mealId);
+                        }
+                    } else if (skipped.containsKey(mealId)) {
+                        d.tag += " · 결식";
                     }
                 }
-                if (time == null) continue;
-
-                MedicationRecord rec = taken.get(p.getPlanId() + "|" + s.getSlotId());
-                String status = rec != null ? "완료"
-                        : toMinutes(time) <= nowMinutes() ? "미확인" : "예정";
+                MedicationRecord rec = taken.get(d.planId + "|" + d.slotId);
+                d.status = rec != null ? "완료"
+                        : toMinutes(d.time) <= nowMinutes() ? "미확인" : "예정";
                 if (rec != null && rec.getCreatedByUid() != null && !rec.getCreatedByUid().equals(uid)) {
-                    desc += " · 보호자 기록";
+                    d.tag += " · 보호자 기록";   // 보호자가 대신 기록한 복용 (윤지원)
                 }
-                rows.add(new String[]{time, name, desc, status});
+                doses.add(d);
+
+                // 홈만 열어도 오늘 남은 약 알림이 예약되도록 (복약 관리 화면과 같은 기준)
+                if ("예정".equals(d.status) && MedicationAlarmReceiver.isOn(p)) {
+                    MedicationAlarmReceiver.schedule(this, d.planId, d.slotId, name,
+                            d.tag + " · " + d.time, d.time);
+                } else {
+                    MedicationAlarmReceiver.cancel(this, d.planId, d.slotId);
+                }
             }
         }
-        Collections.sort(rows, (x, y) -> x[0].compareTo(y[0]));
+        Collections.sort(doses, (x, y) -> x.time.compareTo(y.time));
 
-        homeMedList.removeAllViews();
-        for (String[] r : rows) {
-            int style = "완료".equals(r[3]) ? MINT : "미확인".equals(r[3]) ? AMBER : GRAY;
-            addRow(homeMedList, R.drawable.mc_ic_pill, r[1], r[2], r[3], style);
+        showNextDose(doses);
+        // 묶음 안에 넣을 식사 구분선 문구: 실제 식사 시각, 결식, 예정 시각
+        Map<String, String> mealLines = new HashMap<>();
+        for (String id : mealIds) {
+            String name = mealNames.get(id) + " 식사";
+            if (actualTimes.containsKey(id)) mealLines.put(id, actualTimes.get(id) + "|" + name + " " + actualTimes.get(id));
+            else if (skipped.containsKey(id)) mealLines.put(id, mealTimes.get(id) + "|" + name + " · 결식");
+            else mealLines.put(id, mealTimes.get(id) + "|" + name + " " + mealTimes.get(id) + " 예정");
         }
-        if (rows.isEmpty()) addEmpty(homeMedList, "오늘 먹을 약이 없어요. 복약 관리에서 약을 등록하세요.");
+        showGroups(doses, mealIds, mealNames, mealLines);
+    }
+
+    // 오늘 복약 한 건
+    private static class Dose {
+        String planId, slotId, name, time, tag, status, group;
+        String shiftFrom, shiftBase;   // Auto Shift로 옮겨졌으면 원래 시각과 기준 식사
+    }
+
+    // 식사 무관 약은 시각이 가까운 끼니 묶음에 넣음 (11시 전 아침, 16시 전 점심, 그 뒤 저녁)
+    private String groupByTime(String time, List<String> mealIds) {
+        int m = toMinutes(time);
+        String id = m < 11 * 60 ? "breakfast" : m < 16 * 60 ? "lunch" : "dinner";
+        return mealIds.contains(id) ? id : "etc";
+    }
+
+    // ---------- 다음 복약 카드 ----------
+
+    private void showNextDose(List<Dose> doses) {
+        View card = findViewById(R.id.nextDoseCard);
+        if (doses.isEmpty()) {
+            card.setVisibility(View.GONE);
+            return;
+        }
+        card.setVisibility(View.VISIBLE);
+        TextView label = findViewById(R.id.tvNextLabel);
+        TextView name = findViewById(R.id.tvNextName);
+        TextView time = findViewById(R.id.tvNextTime);
+        TextView shift = findViewById(R.id.tvNextShift);
+        TextView take = findViewById(R.id.btnNextTake);
+
+        Dose next = null;
+        for (Dose d : doses) {
+            if ("예정".equals(d.status)) {
+                next = d;
+                break;
+            }
+        }
+        if (next == null) {
+            label.setText("오늘 복약");
+            name.setText("오늘 남은 약이 없어요");
+            time.setText("수고하셨어요");
+            shift.setVisibility(View.GONE);
+            take.setVisibility(View.GONE);
+            return;
+        }
+
+        int left = toMinutes(next.time) - nowMinutes();
+        label.setText("다음 복약 · " + next.tag);
+        name.setText(next.name);
+        time.setText(next.time + "  ·  " + (left >= 60 ? left / 60 + "시간 " + left % 60 + "분" : left + "분") + " 남음");
+        if (next.shiftFrom != null) {
+            shift.setText("⚡ " + next.shiftBase + " 식사에 맞춰 조정 (원래 " + next.shiftFrom + ")");
+            shift.setVisibility(View.VISIBLE);
+        } else {
+            shift.setVisibility(View.GONE);
+        }
+        Dose target = next;
+        take.setVisibility(View.VISIBLE);
+        take.setOnClickListener(v -> takeDose(target));
+    }
+
+    // 복약 관리 화면과 같은 방식으로 복용 완료 저장 (실제 복용 시각 포함)
+    private void takeDose(Dose d) {
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date());
+        MedicationRecordRepository repo = new MedicationRecordRepository(uid);
+        repo.saveRecord(d.planId, d.slotId, today, true)
+                .onSuccessTask(id -> repo.getRecords(today))
+                .onSuccessTask(list -> {
+                    for (MedicationRecord r : list) {
+                        if (d.planId.equals(r.getPlanId()) && d.slotId.equals(r.getSlotId())) {
+                            return repo.correctRecord(r, true, Timestamp.now(), r.getNote());
+                        }
+                    }
+                    return Tasks.forException(new IllegalStateException("저장한 복약 기록을 찾을 수 없습니다."));
+                })
+                .addOnSuccessListener(rev -> {
+                    Toast.makeText(this, d.name + " 복용 완료", Toast.LENGTH_SHORT).show();
+                    loadToday();
+                })
+                .addOnFailureListener(e -> {
+                    Log.e("PatientHome", "복용 완료 저장 실패", e);
+                    Toast.makeText(this, "저장 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                });
+    }
+
+    // ---------- 식사 예정 칸 ----------
+
+    private void addMealCell(String mealPlanId, String mealName, String planned, String status) {
+        boolean done = status.startsWith("✓");
+        boolean skip = "결식".equals(status);
+
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER);
+        cell.setPadding(8, 20, 8, 20);
+        cell.setBackgroundResource(done ? R.drawable.mc_card_mint : R.drawable.mc_card);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        lp.setMarginEnd(homeMealList.getChildCount() < 2 ? dp(6) : 0);
+        cell.setLayoutParams(lp);
+
+        cell.addView(text(mealIcon(mealPlanId) + " " + mealName, 11, R.color.mc_muted, false));
+        cell.addView(text(planned, 16, R.color.mc_text, true));
+        cell.addView(text(status, 10, done ? R.color.mc_primary : skip ? R.color.mc_amber : R.color.mc_muted, done || skip));
+
+        cell.setOnClickListener(v -> askMealTime(mealPlanId, mealName, planned));
+        homeMealList.addView(cell);
+    }
+
+    // ---------- 오늘 일정: 아침·점심·저녁 묶음 ----------
+
+    private void showGroups(List<Dose> doses, List<String> mealIds, Map<String, String> mealNames,
+                            Map<String, String> mealLines) {
+        homeMedList.removeAllViews();
+        int done = 0, missed = 0, pending = 0;
+        for (Dose d : doses) {
+            if ("완료".equals(d.status)) done++;
+            else if ("미확인".equals(d.status)) missed++;
+            else pending++;
+        }
+        ((TextView) findViewById(R.id.tvTodaySummary)).setText(
+                doses.isEmpty() ? "" : "완료 " + done + " · 미확인 " + missed + " · 예정 " + pending);
+
+        List<String> order = new ArrayList<>(mealIds);
+        order.add("etc");
+        for (String group : order) {
+            View box = getLayoutInflater().inflate(R.layout.item_home_group, homeMedList, false);
+            LinearLayout items = box.findViewById(R.id.groupItems);
+            // 식사 구분선은 시각 순서에 맞는 자리에 한 번 넣음 (식전 약 → ─ 아침 식사 ─ → 식후 약)
+            String line = mealLines.get(group);
+            boolean lineAdded = line == null;
+            int count = 0;
+            for (Dose d : doses) {
+                if (!group.equals(d.group)) continue;
+                if (!lineAdded && d.time.compareTo(line.split("\\|")[0]) > 0) {
+                    items.addView(mealDivider(line.split("\\|")[1]));
+                    lineAdded = true;
+                }
+                items.addView(doseRow(d, items));
+                count++;
+            }
+            if (count == 0) continue;
+            if (!lineAdded) items.addView(mealDivider(line.split("\\|")[1]));
+
+            String title = "etc".equals(group) ? "기타" : mealNames.get(group);
+            ((TextView) box.findViewById(R.id.tvGroupTitle)).setText(mealIcon(group) + "  " + title);
+            box.findViewById(R.id.groupBar).setBackgroundColor(Color.parseColor(groupColor(group)));
+            homeMedList.addView(box);
+        }
+        if (doses.isEmpty()) addEmpty(homeMedList, "오늘 먹을 약이 없어요. 복약 관리에서 약을 등록하세요.");
+    }
+
+    // ───── 아침 식사 08:20 ───── (연한 구분선)
+    private View mealDivider(String label) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+
+        TextView tv = text(label, 10, R.color.mc_muted, false);
+        tv.setPadding(dp(8), 0, dp(8), 0);
+        row.addView(dividerLine());
+        row.addView(tv);
+        row.addView(dividerLine());
+        return row;
+    }
+
+    private View dividerLine() {
+        View line = new View(this);
+        line.setBackgroundColor(ContextCompat.getColor(this, R.color.mc_line));
+        line.setLayoutParams(new LinearLayout.LayoutParams(0, dp(1), 1));
+        return line;
+    }
+
+    private View doseRow(Dose d, LinearLayout parent) {
+        View row = getLayoutInflater().inflate(R.layout.item_home_dose, parent, false);
+        ((TextView) row.findViewById(R.id.tvDoseTime)).setText(d.time);
+        ((TextView) row.findViewById(R.id.tvDoseName)).setText(d.name);
+        ((TextView) row.findViewById(R.id.tvDoseTag)).setText(d.tag);
+        if (d.shiftFrom != null) {
+            TextView shift = row.findViewById(R.id.tvDoseShift);
+            shift.setText("⚡ 식사에 맞춰 조정 · 원래 " + d.shiftFrom);
+            shift.setVisibility(View.VISIBLE);
+        }
+        TextView chip = row.findViewById(R.id.tvDoseStatus);
+        chip.setText(d.status);
+        int style = "완료".equals(d.status) ? MINT : "미확인".equals(d.status) ? AMBER : GRAY;
+        chip.setBackgroundResource(style == MINT ? R.drawable.mc_chip_mint : style == AMBER ? R.drawable.mc_chip_amber : R.drawable.mc_chip_gray);
+        chip.setTextColor(ContextCompat.getColor(this, style == MINT ? R.color.mc_primary : style == AMBER ? R.color.mc_amber : R.color.mc_muted));
+        row.setOnClickListener(v -> openMedication(null));
+        return row;
+    }
+
+    private String mealIcon(String mealPlanId) {
+        if ("breakfast".equals(mealPlanId)) return "☀";
+        if ("lunch".equals(mealPlanId)) return "🌤";
+        if ("dinner".equals(mealPlanId)) return "🌙";
+        return "💊";
+    }
+
+    private String groupColor(String mealPlanId) {
+        if ("breakfast".equals(mealPlanId)) return "#E3B65A";
+        if ("lunch".equals(mealPlanId)) return "#5BA889";
+        if ("dinner".equals(mealPlanId)) return "#7C95C9";
+        return "#B3B3B3";
+    }
+
+    private TextView text(String value, int sp, int colorRes, boolean bold) {
+        TextView tv = new TextView(this);
+        tv.setText(value);
+        tv.setTextSize(sp);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextColor(ContextCompat.getColor(this, colorRes));
+        if (bold) tv.setTypeface(null, Typeface.BOLD);
+        return tv;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    // ---------- 식사 시간 변경 ----------
+
+    private void askMealTime(String mealPlanId, String mealName, String current) {
+        TimeWheel.show(this, mealName + " 식사 시간 변경", current,
+                time -> saveMealTime(mealPlanId, mealName, time));
+    }
+
+    // 팀 DB 코드(MealPlanRepository)로 모든 요일의 식사 시각을 바꿔 저장
+    // 식사에 연결된 약의 복용 시각과 알림은 홈을 다시 불러오면서 새 시각 기준으로 바뀜
+    private void saveMealTime(String mealPlanId, String mealName, String time) {
+        MealPlanRepository meals = new MealPlanRepository(uid);
+        meals.getPlan(mealPlanId)
+                .onSuccessTask(plan -> {
+                    for (MealScheduleEntry e : plan.getWeeklySchedule()) e.setLocalTime(time);
+                    return meals.updatePlan(plan);
+                })
+                .addOnSuccessListener(v -> {
+                    Toast.makeText(this, mealName + " 식사 시간을 " + time + "(으)로 바꿨어요", Toast.LENGTH_SHORT).show();
+                    loadToday();
+                })
+                .addOnFailureListener(e -> {
+                    Log.e("PatientHome", "식사 시간 변경 실패", e);
+                    Toast.makeText(this, "식사 시간 변경 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                });
     }
 
     private static final int MINT = 0, AMBER = 1, GRAY = 2;
 
-    private void addRow(LinearLayout list, int icon, String title, String sub, String status, int style) {
+    private View addRow(LinearLayout list, int icon, String title, String sub, String status, int style) {
         View row = getLayoutInflater().inflate(R.layout.item_home_schedule, list, false);
         ((ImageView) row.findViewById(R.id.ivIcon)).setImageResource(icon);
         ((TextView) row.findViewById(R.id.tvTitle)).setText(title);
@@ -239,6 +535,7 @@ public class PatientHomeActivity extends AppCompatActivity {
 
         row.setOnClickListener(v -> openMedication(null));
         list.addView(row);
+        return row;
     }
 
     private void addEmpty(LinearLayout list, String text) {

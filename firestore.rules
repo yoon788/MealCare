@@ -226,6 +226,17 @@ service cloud.firestore {
       }
     }
 
+    // 보호자 → 환자 복약 알림 요청 (김태희). 복약 조회 권한이 있는 연결된 보호자만 보내고, 환자 본인만 읽고 지움
+    match /patients/{patient}/nudges/{id} {
+      allow create: if grant(patient, 'readMedications')
+        && request.resource.data.keys().hasOnly(['fromUid','fromName','message','createdAt'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 30
+        && request.resource.data.message is string && request.resource.data.message.size() <= 100
+        && request.resource.data.createdAt == request.time;
+      allow read, delete: if patientOwner(patient);
+    }
+
     match /patients/{patient}/{kind}/{id} {
       function medPlan() { return kind == 'medicationPlans'; }
       function mealPlan() { return kind == 'mealPlans'; }

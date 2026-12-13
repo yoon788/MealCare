@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 오늘 일정의 약 한 줄: 시각 · 약 이름 · 상태 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="9dp" android:paddingBottom="9dp">
+    <TextView android:id="@+id/tvDoseTime" android:layout_width="48dp" android:layout_height="wrap_content" android:textColor="@color/mc_text" android:textSize="13sp" android:textStyle="bold" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/tvDoseName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/mc_text" android:textSize="13sp" />
+        <TextView android:id="@+id/tvDoseTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/mc_muted" android:textSize="10sp" android:layout_marginTop="2dp" />
+        <TextView android:id="@+id/tvDoseShift" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/mc_amber" android:textSize="10sp" android:layout_marginTop="2dp" android:visibility="gone" />
+    </LinearLayout>
+    <TextView android:id="@+id/tvDoseStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="10sp" android:textStyle="bold" android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="5dp" android:paddingBottom="5dp" />
+</LinearLayout>

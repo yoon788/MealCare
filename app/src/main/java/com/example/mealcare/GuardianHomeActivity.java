@@ -30,6 +30,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
@@ -38,8 +39,10 @@ import com.google.firebase.firestore.Source;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class GuardianHomeActivity extends AppCompatActivity {
 
@@ -51,6 +54,7 @@ public class GuardianHomeActivity extends AppCompatActivity {
     private ListenerRegistration mealListener, medListener;
     private LinearLayout mealList, medList;
     private String patientName = "";
+    private String guardianName = "보호자";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,8 +87,23 @@ public class GuardianHomeActivity extends AppCompatActivity {
         findViewById(R.id.navCommunity).setOnClickListener(v ->
                 CommunityMainActivity.openFromHome(this, uid));
 
-        users.getNickname(uid).addOnSuccessListener(name ->
-                tvWelcome.setText(name + "님, 안녕하세요"));
+        // 복약 알림 보내기 (김태희)
+        findViewById(R.id.btnSendNudge).setOnClickListener(v -> askNudge());
+        // 기록 탭: 연결된 환자의 식사·복약 기록 보기 (김태희)
+        findViewById(R.id.navRecord).setOnClickListener(v -> {
+            if (myLinks.isEmpty()) {
+                Toast.makeText(this, "먼저 환자와 연결하세요.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent intent = new Intent(this, DailyRecordActivity.class);
+            intent.putExtra("patientUid", myLinks.get(0).getPatientUid());
+            startActivity(intent);
+        });
+
+        users.getNickname(uid).addOnSuccessListener(name -> {
+            guardianName = name;
+            tvWelcome.setText(name + "님, 안녕하세요");
+        });
     }
 
     private void showUnlinkDialog() {
@@ -399,5 +418,41 @@ public class GuardianHomeActivity extends AppCompatActivity {
             medListener.remove();
             medListener = null;
         }
+    }
+
+    // ---------- 복약 알림 보내기 (김태희) ----------
+    // patients/{환자}/nudges에 요청을 저장하면 환자 홈이 받아서 휴대폰 알림을 띄움
+
+    private void askNudge() {
+        if (myLinks.isEmpty()) {
+            Toast.makeText(this, "먼저 환자와 연결하세요.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CareLink link = myLinks.get(0);
+        if (!Boolean.TRUE.equals(link.getPermissions().getReadMedications())) {
+            Toast.makeText(this, "복약 기록 조회 권한이 있어야 알림을 보낼 수 있습니다.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] messages = {"약 드실 시간이에요.", "식사하시고 약 챙겨 드세요.", "오늘 약 드셨는지 확인해 주세요."};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(patientName + "님에게 보낼 알림")
+                .setItems(messages, (dialog, which) -> sendNudge(link.getPatientUid(), messages[which]))
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    private void sendNudge(String patientUid, String message) {
+        Map<String, Object> nudge = new HashMap<>();
+        nudge.put("fromUid", FirebaseAuth.getInstance().getCurrentUser().getUid());
+        nudge.put("fromName", guardianName);
+        nudge.put("message", message);
+        nudge.put("createdAt", FieldValue.serverTimestamp());
+
+        FirebaseFirestore.getInstance().collection("patients").document(patientUid)
+                .collection("nudges").add(nudge)
+                .addOnSuccessListener(ref ->
+                        Toast.makeText(this, "알림을 보냈습니다.", Toast.LENGTH_SHORT).show())
+                .addOnFailureListener(e ->
+                        Toast.makeText(this, "알림 보내기 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show());
     }
 }

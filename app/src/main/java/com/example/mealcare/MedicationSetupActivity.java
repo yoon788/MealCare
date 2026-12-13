@@ -1,6 +1,5 @@
 package com.example.mealcare;
 
-import android.app.TimePickerDialog;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -14,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.example.mealcare.data.DrugAPI;
+import com.example.mealcare.data.MedicationPlanRepository;
 import com.example.mealcare.data.model.DoseSlot;
 import com.example.mealcare.data.model.Drug;
 import com.example.mealcare.data.model.MealPlan;
@@ -57,6 +57,7 @@ public class MedicationSetupActivity extends AppCompatActivity {
     private FirebaseFirestore db;
     private String conditionType = AFTER_MEAL;
     private String sourceItemId;   // 검색으로 고른 약의 품목기준코드 (직접 입력이면 null)
+    private MedicationPlans editPlan;  // 복약 관리에서 '복용 조건 수정'으로 들어온 경우의 기존 계획
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -90,6 +91,61 @@ public class MedicationSetupActivity extends AppCompatActivity {
             searchDrug();   // 키보드의 검색 버튼
             return true;
         });
+
+        String planId = getIntent().getStringExtra("planId");
+        if (planId != null) loadPlanForEdit(planId);
+    }
+
+    // ---------- 복용 조건 수정 ----------
+
+    // 기존 계획을 불러와 화면에 채움 (약 이름은 바꿀 수 없음)
+    private void loadPlanForEdit(String planId) {
+        new MedicationPlanRepository(getUid()).getPlan(planId)
+                .addOnSuccessListener(plan -> {
+                    editPlan = plan;
+                    b.etMedName.setText(plan.getDrugName());
+                    b.etMedName.setEnabled(false);
+                    b.btnSearchMed.setVisibility(View.GONE);
+                    b.tvSelectedMed.setText("수정할 약 · " + plan.getDrugName());
+                    b.btnSave.setText("수정 저장");
+
+                    List<DoseSlot> slots = plan.getDoseSlots();
+                    DoseSlot first = slots.get(0);
+                    if ("fixed".equals(first.getTimingType())) {
+                        selectCondition(FIXED_TIME);
+                        b.etAlarmTime.setText(first.getLocalTime());
+                    } else {
+                        int offset = first.getOffsetMinutes() != null ? first.getOffsetMinutes() : 0;
+                        selectCondition(offset < 0 ? BEFORE_MEAL : AFTER_MEAL);
+                        b.etOffsetMinutes.setText(String.valueOf(Math.abs(offset)));
+                        b.cbBreakfast.setChecked(false);
+                        b.cbLunch.setChecked(false);
+                        b.cbDinner.setChecked(false);
+                        for (DoseSlot slot : slots) {
+                            if ("breakfast".equals(slot.getMealPlanId())) b.cbBreakfast.setChecked(true);
+                            if ("lunch".equals(slot.getMealPlanId())) b.cbLunch.setChecked(true);
+                            if ("dinner".equals(slot.getMealPlanId())) b.cbDinner.setChecked(true);
+                        }
+                    }
+                    b.swAlarm.setChecked(MedicationAlarmReceiver.isOn(plan));
+                })
+                .addOnFailureListener(this::showError);
+    }
+
+    // 팀 DB 코드(updatePlan)로 복용 회차·알림만 바꿔 저장. 버전 이력은 팀 코드가 남김
+    private void updateMedication(List<DoseSlot> slots) {
+        // 끼니를 뺀 경우 그 회차 알림이 남지 않도록 기존 알림을 먼저 모두 취소
+        for (DoseSlot old : editPlan.getDoseSlots()) {
+            MedicationAlarmReceiver.cancel(this, editPlan.getPlanId(), old.getSlotId());
+        }
+        editPlan.setDoseSlots(slots);
+        editPlan.configureReminder(b.swAlarm.isChecked(), 0, 0);
+        new MedicationPlanRepository(getUid()).updatePlan(editPlan)
+                .addOnSuccessListener(v -> {
+                    toast("복용 조건을 수정했습니다");
+                    finish();
+                })
+                .addOnFailureListener(this::showError);
     }
 
     // 로그인 전에는 테스트용 uid 사용
@@ -121,9 +177,9 @@ public class MedicationSetupActivity extends AppCompatActivity {
     }
 
     private void showTimePicker() {
-        new TimePickerDialog(this, (view, hour, minute) ->
-                b.etAlarmTime.setText(String.format(Locale.KOREA, "%02d:%02d", hour, minute)),
-                12, 0, true).show();
+        String current = b.etAlarmTime.getText().toString();
+        TimeWheel.show(this, "복용 시각", current.isEmpty() ? "09:00" : current,
+                time -> b.etAlarmTime.setText(time));
     }
 
     private void saveMedication() {
@@ -134,6 +190,10 @@ public class MedicationSetupActivity extends AppCompatActivity {
         }
         List<DoseSlot> slots = makeDoseSlots();
         if (slots == null) return;
+        if (editPlan != null) {
+            updateMedication(slots);
+            return;
+        }
 
         DocumentReference patient = db.collection("patients").document(getUid());
 

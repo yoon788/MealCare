@@ -1,9 +1,6 @@
 package com.example.mealcare;
 
 import android.Manifest;
-import android.app.AlarmManager;
-import android.app.PendingIntent;
-import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -12,11 +9,11 @@ import android.util.Log;
 import android.view.View;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 import com.example.mealcare.data.MealRecordRepository;
+import com.example.mealcare.data.MedicationPlanRepository;
 import com.example.mealcare.data.MedicationRecordRepository;
 import com.example.mealcare.data.model.DoseSlot;
 import com.example.mealcare.data.model.MealPlan;
@@ -28,6 +25,7 @@ import com.example.mealcare.databinding.ItemMedicationBinding;
 import com.example.mealcare.databinding.Screen08MedicationManagementBinding;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -92,6 +90,11 @@ public class MedicationManagementActivity extends AppCompatActivity {
         b.btnAddMed.setOnClickListener(v ->
                 startActivity(new Intent(this, MedicationSetupActivity.class)));
         b.btnTakeAll.setOnClickListener(v -> confirmTakeAll());
+
+        // 아래 탭 (복약 관리는 지금 화면)
+        b.navHome.setOnClickListener(v -> BottomNav.goHome(this, false));
+        b.navCommunity.setOnClickListener(v -> BottomNav.goCommunity(this));
+        b.navRecord.setOnClickListener(v -> BottomNav.goRecord(this, null));
 
         // Android 13 이상은 알림 권한을 직접 물어봐야 함
         if (Build.VERSION.SDK_INT >= 33
@@ -288,6 +291,10 @@ public class MedicationManagementActivity extends AppCompatActivity {
                 card.tvTake.setOnClickListener(v -> takeDose(item));
             }
 
+            card.getRoot().setOnLongClickListener(v -> {
+                askEditOrStop(item);
+                return true;
+            });
             b.medListContainer.addView(card.getRoot());
         }
 
@@ -343,37 +350,53 @@ public class MedicationManagementActivity extends AppCompatActivity {
      * 이미 먹은 약, 시각이 지난 약, 알림을 끈 약은 예약 취소
      */
     private void scheduleAlarms() {
-        AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
-        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
-
         for (DoseItem item : items) {
-            PendingIntent pi = alarmIntent(item);
-            if (isTaken(item) || !alarmOn(item.plan) || toMinutes(item.time) <= nowMinutes()) {
-                am.cancel(pi);
-                continue;
+            String planId = item.plan.getPlanId(), slotId = item.slot.getSlotId();
+            if (isTaken(item) || !MedicationAlarmReceiver.isOn(item.plan) || toMinutes(item.time) <= nowMinutes()) {
+                MedicationAlarmReceiver.cancel(this, planId, slotId);
+            } else {
+                MedicationAlarmReceiver.schedule(this, planId, slotId, item.drugName,
+                        conditionText(item.slot) + " · " + item.time, item.time);
             }
-            long at = toTimestamp(item.time).toDate().getTime();
-            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         }
     }
 
-    // 약(planId) + 복용 회차(slotId)마다 고유 번호 → 다시 예약하면 기존 알림을 덮어씀
-    private PendingIntent alarmIntent(DoseItem item) {
-        int id = (item.plan.getPlanId() + "|" + item.slot.getSlotId()).hashCode();
-        Intent intent = new Intent(this, MedicationAlarmReceiver.class);
-        intent.putExtra("notificationId", id);
-        intent.putExtra("drugName", item.drugName != null ? item.drugName : "약");
-        intent.putExtra("detail", conditionText(item.slot) + " · " + item.time);
-        return PendingIntent.getBroadcast(this, id, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    // ---------- 약 수정 · 복용 중단 (카드를 길게 누르기) ----------
+
+    private void askEditOrStop(DoseItem item) {
+        String name = item.drugName != null ? item.drugName : "이 약";
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(name)
+                .setItems(new String[]{"복용 조건 수정", "복용 중단 (목록에서 삭제)"}, (dialog, which) -> {
+                    if (which == 0) {
+                        Intent intent = new Intent(this, MedicationSetupActivity.class);
+                        intent.putExtra("planId", item.plan.getPlanId());
+                        startActivity(intent);
+                    } else {
+                        confirmStop(item.plan, name);
+                    }
+                })
+                .show();
     }
 
-    private boolean alarmOn(MedicationPlans p) {
-        Map<String, Object> r = p.getReminderSettings();
-        if (r == null) return false;
-        // 예전에 저장한 약은 "enabled" 키를 사용
-        return Boolean.TRUE.equals(r.get("alarmEnabled")) || Boolean.TRUE.equals(r.get("enabled"));
+    private void confirmStop(MedicationPlans plan, String name) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("복용 중단")
+                .setMessage(name + " 복용을 중단할까요?\n지금까지의 복약 기록은 그대로 남습니다.")
+                .setPositiveButton("중단", (dialog, which) -> {
+                    // 팀 DB 코드: 계획을 stopped로 바꾸고 이력은 보존
+                    new MedicationPlanRepository(getUid()).deletePlan(plan.getPlanId())
+                            .addOnSuccessListener(v -> {
+                                for (DoseSlot s : plan.getDoseSlots()) {
+                                    MedicationAlarmReceiver.cancel(this, plan.getPlanId(), s.getSlotId());
+                                }
+                                toast("복용을 중단했습니다");
+                                loadAll();
+                            })
+                            .addOnFailureListener(this::showError);
+                })
+                .setNegativeButton("취소", null)
+                .show();
     }
 
     // ---------- 식사 완료 · 결식 ----------
@@ -397,7 +420,7 @@ public class MedicationManagementActivity extends AppCompatActivity {
         }
 
         boolean done = "done".equals(action);
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(done ? "어느 식사를 마쳤나요?" : "어느 식사를 걸렀나요?")
                 .setItems(labels, (dialog, which) -> {
                     String mealId = ids.get(which);
@@ -411,15 +434,14 @@ public class MedicationManagementActivity extends AppCompatActivity {
     // 2단계: 식사를 마친 시각 고르기 (시연할 때 원하는 시각을 넣을 수 있도록 직접 선택도 제공)
     private void askMealTime(String mealId) {
         String now = toTime(nowMinutes());
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(mealNameOf(mealId) + " 식사를 마친 시각")
                 .setItems(new String[]{"지금 (" + now + ")", "직접 선택"}, (dialog, which) -> {
                     if (which == 0) {
                         previewShift(mealId, now);
                     } else {
-                        int[] hm = {nowMinutes() / 60, nowMinutes() % 60};
-                        new TimePickerDialog(this, (view, h, m) ->
-                                previewShift(mealId, toTime(h * 60 + m)), hm[0], hm[1], true).show();
+                        TimeWheel.show(this, mealNameOf(mealId) + " 식사를 마친 시각", now,
+                                time -> previewShift(mealId, time));
                     }
                 })
                 .setNegativeButton("취소", null)
@@ -448,7 +470,7 @@ public class MedicationManagementActivity extends AppCompatActivity {
                 + changes
                 + "\n식사 무관 약, 식전 약, 이미 복용한 약은 조정하지 않습니다.";
 
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("복약 시각 조정 (Auto Shift)")
                 .setMessage(message)
                 .setPositiveButton("조정", (d, w) -> saveMealDone(mealId, actual))
@@ -530,7 +552,7 @@ public class MedicationManagementActivity extends AppCompatActivity {
             return;
         }
 
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("복용 완료 기록")
                 .setMessage("복용 시간이 지난 약 " + due.size() + "개를 모두 복용 완료로 기록할까요?")
                 .setPositiveButton("기록", (dialog, which) -> {
