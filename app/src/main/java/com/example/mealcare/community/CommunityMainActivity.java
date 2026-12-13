@@ -16,9 +16,11 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.example.mealcare.DailyRecordActivity;
 import com.example.mealcare.LoginActivity;
 import com.example.mealcare.MedicationManagementActivity;
 import com.example.mealcare.R;
+import com.example.mealcare.data.CareLinkRepository;
 import com.example.mealcare.data.PostRepository;
 import com.example.mealcare.data.UserRepository;
 import com.example.mealcare.data.model.Post;
@@ -76,6 +78,7 @@ public class CommunityMainActivity extends AppCompatActivity {
             int id = item.getItemId();
             if (id == R.id.tab_home) returnToHome();
             if (id == R.id.tab_medication) openMedication(host.bottomNavigation);
+            if (id == R.id.tab_record) openRecord();
             return id == R.id.tab_community;
         });
 
@@ -135,12 +138,40 @@ public class CommunityMainActivity extends AppCompatActivity {
         });
     }
 
+    // 기록 탭 (김태희): 환자는 본인 기록, 보호자는 연결된 환자의 기록
+    private void openRecord() {
+        String uid = FirebaseAuth.getInstance().getUid();
+        if (uid == null) {
+            returnToHome();
+            return;
+        }
+        userRepository.getLoginRole(uid).addOnCompleteListener(this, task -> {
+            if (isFinishing()) return;
+            String role = task.isSuccessful() ? task.getResult() : null;
+            if (UserRepository.ROLE_PATIENT.equals(role)) {
+                startActivity(new Intent(this, DailyRecordActivity.class));
+            } else if (UserRepository.ROLE_CAREGIVER.equals(role)) {
+                new CareLinkRepository().getMyCareLinks().addOnSuccessListener(links -> {
+                    if (links.isEmpty()) {
+                        Toast.makeText(this, "먼저 환자와 연결하세요.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    startActivity(new Intent(this, DailyRecordActivity.class)
+                            .putExtra("patientUid", links.get(0).getPatientUid()));
+                });
+            } else {
+                Toast.makeText(this, R.string.community_role_check_failed, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     // 저장 중에는 두 이동 탭을 잠그고, 이미 눌렀던 복약 탭의 늦은 응답도 무시합니다.
     void setNavigationEnabled(boolean enabled) {
         if (!enabled) medicationRoleRequest = null;
         BottomNavigationView navigation = findViewById(R.id.bottomNavigation);
         navigation.getMenu().findItem(R.id.tab_home).setEnabled(enabled);
         navigation.getMenu().findItem(R.id.tab_medication).setEnabled(enabled);
+        navigation.getMenu().findItem(R.id.tab_record).setEnabled(enabled);
     }
 
     @Override

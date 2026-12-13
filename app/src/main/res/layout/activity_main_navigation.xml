@@ -12,10 +12,24 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/mc_line" />
+
+    <!-- 홈 화면 하단 탭과 같은 모양: 흰 배경, 선택 탭만 초록, 강조 원 없음 -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNavigation"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@color/mc_white"
+        app:elevation="0dp"
+        app:itemIconSize="20dp"
+        app:itemIconTint="@color/mc_nav_item"
+        app:itemTextColor="@color/mc_nav_item"
+        app:itemActiveIndicatorStyle="@style/MealCare.NavIndicator"
+        app:itemTextAppearanceActive="@style/MealCare.NavLabel"
+        app:itemTextAppearanceInactive="@style/MealCare.NavLabel"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/main_bottom_navigation" />
 </LinearLayout>

@@ -12,4 +12,8 @@
         android:id="@+id/tab_community"
         android:icon="@drawable/mc_ic_chat"
         android:title="@string/tab_community" />
+    <item
+        android:id="@+id/tab_record"
+        android:icon="@drawable/mc_ic_calendar"
+        android:title="@string/tab_record" />
 </menu>
