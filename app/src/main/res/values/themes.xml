@@ -3,7 +3,30 @@
     <style name="Base.Theme.MealCare" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- Customize your light theme here. -->
         <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+        <!-- 밀케어 색 (대화상자 버튼·시계 선택창·체크박스 등) -->
+        <!-- 앱 전체 글꼴 -->
+        <item name="android:fontFamily">@font/pretendard</item>
+        <item name="fontFamily">@font/pretendard</item>
+        <item name="colorPrimary">@color/mc_primary</item>
+        <item name="colorOnPrimary">@color/mc_white</item>
+        <item name="colorPrimaryContainer">@color/mc_primary_soft</item>
+        <item name="colorOnPrimaryContainer">@color/mc_text</item>
+        <item name="colorSecondary">@color/mc_primary</item>
+        <item name="colorSecondaryContainer">@color/mc_primary_soft</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MealCare.Dialog</item>
     </style>
 
     <style name="Theme.MealCare" parent="Base.Theme.MealCare" />
+    <!-- 둥근 대화상자 -->
+    <style name="ThemeOverlay.MealCare.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">@color/mc_white</item>
+        <item name="colorOnSurface">@color/mc_text</item>
+        <item name="colorOnSurfaceVariant">@color/mc_muted</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.MealCare.Dialog</item>
+    </style>
+
+    <style name="ShapeAppearance.MealCare.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">24dp</item>
+    </style>
 </resources>

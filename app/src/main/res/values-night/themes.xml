@@ -3,5 +3,16 @@
     <style name="Base.Theme.MealCare" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- Customize your dark theme here. -->
         <!-- <item name="colorPrimary">@color/my_dark_primary</item> -->
+        <!-- 밀케어 색 (대화상자 버튼·시계 선택창·체크박스 등) -->
+        <!-- 앱 전체 글꼴 -->
+        <item name="android:fontFamily">@font/pretendard</item>
+        <item name="fontFamily">@font/pretendard</item>
+        <item name="colorPrimary">@color/mc_primary</item>
+        <item name="colorOnPrimary">@color/mc_white</item>
+        <item name="colorPrimaryContainer">@color/mc_primary_soft</item>
+        <item name="colorOnPrimaryContainer">@color/mc_text</item>
+        <item name="colorSecondary">@color/mc_primary</item>
+        <item name="colorSecondaryContainer">@color/mc_primary_soft</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MealCare.Dialog</item>
     </style>
 </resources>
