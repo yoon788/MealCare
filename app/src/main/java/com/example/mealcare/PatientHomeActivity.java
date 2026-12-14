@@ -1,6 +1,10 @@
 package com.example.mealcare;
 
+import android.Manifest;
 import android.content.Intent;
+import android.provider.Settings;
+import android.os.Build;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -13,6 +17,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 
 import com.example.mealcare.community.CommunityMainActivity;
@@ -30,6 +35,8 @@ import com.example.mealcare.data.model.MedicationPlans;
 import com.example.mealcare.data.model.MedicationRecord;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.DocumentChange;
@@ -73,6 +80,7 @@ public class PatientHomeActivity extends AppCompatActivity {
         findViewById(R.id.btnInvite).setOnClickListener(v ->
                 startActivity(new Intent(this, InviteCodeActivity.class)));
         findViewById(R.id.btnLogout).setOnClickListener(v -> AuthRouter.logout(this));
+        findViewById(R.id.btnAlarmSettings).setOnClickListener(v -> showAlarmSettings());
         findViewById(R.id.tvGuardianLine).setOnClickListener(v ->
                 startActivity(new Intent(this, InviteCodeActivity.class)));
 
@@ -509,6 +517,77 @@ public class PatientHomeActivity extends AppCompatActivity {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    // ---------- 알림 설정 ----------
+
+    private void showAlarmSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+
+        MaterialSwitch meal = settingRow(box, "🍽 식사 알림", "식사 예정 시각에 '드실 시간이에요' 알림",
+                MedicationAlarmReceiver.isMealAlarmOn(this));
+        MaterialSwitch med = settingRow(box, "💊 복약 알림", "복용 시각에 알림 (약별 설정은 약 등록·수정에서)",
+                MedicationAlarmReceiver.isMedAlarmOn(this));
+
+        // 휴대폰 알림 권한 상태: 꺼져 있으면 알림이 오지 않음
+        boolean allowed = NotificationManagerCompat.from(this).areNotificationsEnabled();
+        TextView permission = text(allowed ? "휴대폰 알림 권한: 허용됨 ✓" : "휴대폰 알림 권한이 꺼져 있어 알림이 오지 않아요",
+                11, allowed ? R.color.mc_primary : R.color.mc_amber, true);
+        permission.setGravity(Gravity.START);
+        permission.setPadding(0, dp(14), 0, dp(4));
+        box.addView(permission);
+
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("알림 설정")
+                .setView(box)
+                .setPositiveButton("저장", (d, w) -> {
+                    MedicationAlarmReceiver.setMealAlarmOn(this, meal.isChecked());
+                    MedicationAlarmReceiver.setMedAlarmOn(this, med.isChecked());
+                    Toast.makeText(this, "알림 설정을 저장했어요", Toast.LENGTH_SHORT).show();
+                    loadToday();   // 바뀐 설정으로 오늘 알림 다시 예약·취소
+                })
+                .setNegativeButton("취소", null);
+        if (!allowed) dialog.setNeutralButton("권한 설정", (d, w) -> openNotificationSettings());
+        dialog.show();
+    }
+
+    private MaterialSwitch settingRow(LinearLayout box, String title, String sub, boolean on) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView t = text(title, 14, R.color.mc_text, true);
+        TextView s = text(sub, 11, R.color.mc_muted, false);
+        t.setGravity(Gravity.START);
+        s.setGravity(Gravity.START);
+        texts.addView(t);
+        texts.addView(s);
+
+        MaterialSwitch sw = new MaterialSwitch(this);
+        sw.setChecked(on);
+        row.addView(texts);
+        row.addView(sw);
+        box.addView(row);
+        return sw;
+    }
+
+    // 휴대폰 설정의 이 앱 알림 화면 열기 (Android 13 이상은 권한 요청 창)
+    private void openNotificationSettings() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            return;
+        }
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        startActivity(intent);
     }
 
     // ---------- 식사 시간 변경 ----------

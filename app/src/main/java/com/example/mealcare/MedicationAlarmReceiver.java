@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
@@ -25,10 +26,34 @@ public class MedicationAlarmReceiver extends BroadcastReceiver {
 
     private static final String CHANNEL_ID = "medication";
 
+    // ---------- 알림 설정 (홈의 🔔 알림 → 식사 알림 / 복약 알림 켜기·끄기, 휴대폰에 저장) ----------
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("alarm_settings", Context.MODE_PRIVATE);
+    }
+
+    public static boolean isMealAlarmOn(Context context) {
+        return prefs(context).getBoolean("meal", true);
+    }
+
+    public static boolean isMedAlarmOn(Context context) {
+        return prefs(context).getBoolean("med", true);
+    }
+
+    public static void setMealAlarmOn(Context context, boolean on) {
+        prefs(context).edit().putBoolean("meal", on).apply();
+    }
+
+    public static void setMedAlarmOn(Context context, boolean on) {
+        prefs(context).edit().putBoolean("med", on).apply();
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         int id = intent.getIntExtra("notificationId", 0);
-        if ("meal".equals(intent.getStringExtra("type"))) {
+        boolean meal = "meal".equals(intent.getStringExtra("type"));
+        if (meal ? !isMealAlarmOn(context) : !isMedAlarmOn(context)) return;   // 그사이 알림을 껐으면 표시 안 함
+        if (meal) {
             // 식사 시간 알림: 누르면 홈 화면 (식사 완료를 누르도록)
             show(context, id, "🍽 " + intent.getStringExtra("mealName") + " 드실 시간이에요",
                     "식사하시고 '식사 완료'를 눌러 주세요. 약 시간이 식사에 맞춰져요.", PatientHomeActivity.class);
@@ -72,6 +97,10 @@ public class MedicationAlarmReceiver extends BroadcastReceiver {
     // 오늘 hhmm에 알림 예약. 같은 약·회차는 고유 번호가 같아서 다시 예약하면 기존 알림을 덮어씀
     public static void schedule(Context context, String planId, String slotId,
                                 String drugName, String detail, String hhmm) {
+        if (!isMedAlarmOn(context)) {
+            cancel(context, planId, slotId);
+            return;
+        }
         int id = alarmId(planId, slotId);
         Intent intent = new Intent(context, MedicationAlarmReceiver.class);
         intent.putExtra("notificationId", id);
@@ -102,6 +131,10 @@ public class MedicationAlarmReceiver extends BroadcastReceiver {
 
     // 식사 예정 시각에 "OO 드실 시간이에요" 알림 예약 (식사 계획마다 하나, 다시 예약하면 덮어씀)
     public static void scheduleMeal(Context context, String mealPlanId, String mealName, String hhmm) {
+        if (!isMealAlarmOn(context)) {
+            cancelMeal(context, mealPlanId);
+            return;
+        }
         int id = ("meal|" + mealPlanId).hashCode();
         Intent intent = new Intent(context, MedicationAlarmReceiver.class);
         intent.putExtra("type", "meal");
