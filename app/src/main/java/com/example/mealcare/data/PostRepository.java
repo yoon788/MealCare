@@ -10,12 +10,12 @@ import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
-import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 import com.google.firebase.firestore.Source;
 import com.google.firebase.firestore.Transaction;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -97,14 +97,17 @@ public final class PostRepository {
     public Task<List<Post>> getPosts() {
         String uid = currentUid.get();
         if (uid == null) return Tasks.forException(new IllegalStateException("로그인이 필요합니다."));
-        return db.collection("posts").whereEqualTo("status", "published")
-                .orderBy("createdAt", Query.Direction.DESCENDING).get(Source.SERVER)
+        return db.collection("posts").whereEqualTo("status", "published").get(Source.SERVER)
                 .onSuccessTask(Runnable::run, snapshot -> {
                     CurrentUser.requireSameAccount(uid, currentUid);
                     List<Post> posts = new ArrayList<>(snapshot.size());
                     for (QueryDocumentSnapshot doc : snapshot) {
                         posts.add(fromDocument(doc));
                     }
+                    // 공개 글을 모두 받으므로 복합 색인 없이 기기에서 최신순으로 정렬합니다.
+                    posts.sort(Comparator.comparing(Post::getCreatedAt,
+                                    Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(Post::getPostId, Comparator.reverseOrder()));
                     return Tasks.forResult(posts);
                 });
     }
