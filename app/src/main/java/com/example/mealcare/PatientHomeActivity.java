@@ -43,6 +43,7 @@ import com.google.firebase.firestore.DocumentChange;
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.QuerySnapshot;
 
 import java.text.SimpleDateFormat;
@@ -100,25 +101,38 @@ public class PatientHomeActivity extends AppCompatActivity {
 
         users.getNickname(uid).addOnSuccessListener(name ->
                 tvWelcome.setText(name + " 환자님"));
+
+        listenNudges();
     }
 
     // 보호자가 보낸 복약 알림 요청을 받아 휴대폰 알림으로 띄우고, 띄운 요청은 지움
-    // (화면이 보이는 동안 듣고, 그 사이 온 요청은 다음에 홈을 열 때 표시)
-    @Override
-    protected void onStart() {
-        super.onStart();
-        FirebaseFirestore.getInstance().collection("patients").document(uid).collection("nudges")
-                .addSnapshotListener(this, (snap, e) -> {
+    // 홈 화면이 살아 있는 동안 계속 들음 (다른 화면에 있거나 앱을 내려놔도 받음)
+    private ListenerRegistration nudgeListener;
+
+    private void listenNudges() {
+        if (nudgeListener != null) return;
+        nudgeListener = FirebaseFirestore.getInstance().collection("patients").document(uid).collection("nudges")
+                .addSnapshotListener((snap, e) -> {
+                    if (e != null) {
+                        Log.e("PatientHome", "보호자 알림 받기 실패 (보안 규칙 배포 확인)", e);
+                        return;
+                    }
                     if (snap == null) return;
                     for (DocumentChange change : snap.getDocumentChanges()) {
                         if (change.getType() != DocumentChange.Type.ADDED) continue;
                         DocumentSnapshot doc = change.getDocument();
                         MedicationAlarmReceiver.show(this, doc.getId().hashCode(),
-                                doc.getString("fromName") + "님이 복약을 확인해 달래요",
+                                "👪 " + doc.getString("fromName") + "님이 복약을 확인해 달래요",
                                 doc.getString("message"));
                         doc.getReference().delete();
                     }
                 });
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (nudgeListener != null) nudgeListener.remove();
     }
 
     @Override
