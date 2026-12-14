@@ -3,7 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="@color/mc_bg">
 
     <!-- 탭 내용만 이 영역에 넣고 하단 바는 같은 자리에 유지합니다. -->
     <androidx.fragment.app.FragmentContainerView
@@ -13,23 +14,34 @@
         android:layout_weight="1" />
 
     <View
+        android:id="@+id/navigationDivider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="@color/mc_line" />
 
-    <!-- 홈 화면 하단 탭과 같은 모양: 흰 배경, 선택 탭만 초록, 강조 원 없음 -->
-    <com.google.android.material.bottomnavigation.BottomNavigationView
+    <LinearLayout
         android:id="@+id/bottomNavigation"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="64dp"
+        android:orientation="horizontal"
         android:background="@color/mc_white"
-        app:elevation="0dp"
-        app:itemIconSize="20dp"
-        app:itemIconTint="@color/mc_nav_item"
-        app:itemTextColor="@color/mc_nav_item"
-        app:itemActiveIndicatorStyle="@style/MealCare.NavIndicator"
-        app:itemTextAppearanceActive="@style/MealCare.NavLabel"
-        app:itemTextAppearanceInactive="@style/MealCare.NavLabel"
-        app:labelVisibilityMode="labeled"
-        app:menu="@menu/main_bottom_navigation" />
+        android:gravity="center_vertical">
+
+        <LinearLayout android:id="@+id/navHome" android:layout_width="0dp" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:layout_weight="1" android:padding="4dp">
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_home" app:tint="@color/mc_gray" android:contentDescription="@null" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tab_home" android:textColor="@color/mc_muted" android:textSize="10sp" android:layout_marginTop="4dp" android:gravity="center" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navMedication" android:layout_width="0dp" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:layout_weight="1" android:padding="4dp">
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_pill" app:tint="@color/mc_gray" android:contentDescription="@null" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tab_medication" android:textColor="@color/mc_muted" android:textSize="10sp" android:layout_marginTop="4dp" android:gravity="center" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navCommunity" android:layout_width="0dp" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:layout_weight="1" android:padding="4dp">
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_chat" app:tint="@color/mc_primary" android:contentDescription="@null" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tab_community" android:textColor="@color/mc_primary" android:textSize="10sp" android:textStyle="bold" android:layout_marginTop="4dp" android:gravity="center" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navRecord" android:layout_width="0dp" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:layout_weight="1" android:padding="4dp">
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/mc_ic_calendar" app:tint="@color/mc_gray" android:contentDescription="@null" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tab_record" android:textColor="@color/mc_muted" android:textSize="10sp" android:layout_marginTop="4dp" android:gravity="center" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

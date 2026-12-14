@@ -30,12 +30,4 @@
         <item name="cornerSize">24dp</item>
     </style>
 
-    <!-- 하단 탭: 선택 강조 원 없이 색만 바뀜 -->
-    <style name="MealCare.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
-        <item name="android:color">@android:color/transparent</item>
-    </style>
-
-    <style name="MealCare.NavLabel" parent="TextAppearance.Material3.LabelSmall">
-        <item name="android:textSize">10sp</item>
-    </style>
 </resources>

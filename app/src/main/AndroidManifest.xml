@@ -39,10 +39,16 @@
             android:name=".SignUpActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".PatientHomeActivity" android:exported="false" />
-        <activity android:name=".GuardianHomeActivity" android:exported="false" />
+        <activity
+            android:name=".PatientHomeActivity"
+            android:exported="false" />
+        <activity
+            android:name=".GuardianHomeActivity"
+            android:exported="false" />
         <activity android:name=".ProxyRecordActivity" android:exported="false" />
-        <activity android:name=".InviteCodeActivity" android:exported="false" />
+        <activity
+            android:name=".InviteCodeActivity"
+            android:exported="false" />
         <activity
             android:name=".LinkPatientActivity"
             android:exported="false"

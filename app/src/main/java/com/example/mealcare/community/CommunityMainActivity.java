@@ -28,7 +28,6 @@ import com.example.mealcare.data.model.User;
 import com.example.mealcare.databinding.ActivityMainNavigationBinding;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
-import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.firebase.auth.FirebaseAuth;
 
@@ -41,6 +40,7 @@ import java.util.Objects;
 public class CommunityMainActivity extends AppCompatActivity {
     private static final String EXTRA_HOME_UID = "homeUid";
 
+    private ActivityMainNavigationBinding host;
     private final PostRepository postRepository = new PostRepository();
     private final UserRepository userRepository = new UserRepository();
     private final MutableLiveData<List<Post>> posts = new MutableLiveData<>();
@@ -62,7 +62,7 @@ public class CommunityMainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         WindowCompat.enableEdgeToEdge(getWindow());
 
-        ActivityMainNavigationBinding host = ActivityMainNavigationBinding.inflate(getLayoutInflater());
+        host = ActivityMainNavigationBinding.inflate(getLayoutInflater());
         setContentView(host.getRoot());
         // 처음 열 때만 목록을 넣습니다. 화면 회전 후에는 상세 화면과 뒤로 가기 기록도 복원됩니다.
         if (savedInstanceState == null) {
@@ -72,27 +72,25 @@ public class CommunityMainActivity extends AppCompatActivity {
                     .commit();
         }
 
-        host.bottomNavigation.setSelectedItemId(R.id.tab_community);
-        host.bottomNavigation.setOnItemSelectedListener(item -> {
-            if (isFinishing()) return false;
-            int id = item.getItemId();
-            if (id == R.id.tab_home) returnToHome();
-            if (id == R.id.tab_medication) openMedication(host.bottomNavigation);
-            if (id == R.id.tab_record) openRecord();
-            return id == R.id.tab_community;
-        });
+        host.navCommunity.setSelected(true);
+        host.navHome.setOnClickListener(v -> returnToHome());
+        host.navMedication.setOnClickListener(v -> openMedication());
+        host.navRecord.setOnClickListener(v -> openRecord());
 
         ViewCompat.setOnApplyWindowInsetsListener(host.getRoot(), (view, insets) -> {
             // 키보드가 열리면 하단 탭 자리를 돌려주고 입력란을 키보드 위에 둡니다.
             int ime = WindowInsetsCompat.Type.ime();
             Insets edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() | ime);
             view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
-            host.bottomNavigation.setVisibility(insets.isVisible(ime) ? View.GONE : View.VISIBLE);
+            int visibility = insets.isVisible(ime) ? View.GONE : View.VISIBLE;
+            host.navigationDivider.setVisibility(visibility);
+            host.bottomNavigation.setVisibility(visibility);
             return WindowInsetsCompat.CONSUMED;
         });
     }
 
     private void returnToHome() {
+        if (isFinishing()) return;
         String uid = FirebaseAuth.getInstance().getUid();
         // 같은 계정의 홈이 아래에 있으면 커뮤니티만 닫아 기존 홈으로 돌아갑니다.
         if (uid != null && uid.equals(getIntent().getStringExtra(EXTRA_HOME_UID)) && !isTaskRoot()) {
@@ -106,13 +104,13 @@ public class CommunityMainActivity extends AppCompatActivity {
         finish();
     }
 
-    private void openMedication(BottomNavigationView navigation) {
+    private void openMedication() {
+        if (isFinishing() || medicationRoleRequest != null) return;
         String uid = FirebaseAuth.getInstance().getUid();
         if (uid == null) {
             returnToHome();
             return;
         }
-        if (medicationRoleRequest != null) return;
         Fragment page = getSupportFragmentManager().findFragmentById(R.id.tabContent);
         // 복약 관리 화면은 로그인 UID를 환자 UID로 사용하므로 계정 역할을 먼저 확인합니다.
         medicationRoleRequest = userRepository.getLoginRole(uid);
@@ -127,10 +125,10 @@ public class CommunityMainActivity extends AppCompatActivity {
                 startActivity(new Intent(this, MedicationManagementActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
             } else if (UserRepository.ROLE_CAREGIVER.equals(role)) {
-                Snackbar.make(navigation, R.string.community_caregiver_medication, Snackbar.LENGTH_LONG)
-                        .setAnchorView(navigation)
+                Snackbar.make(host.bottomNavigation, R.string.community_caregiver_medication, Snackbar.LENGTH_LONG)
+                        .setAnchorView(host.bottomNavigation)
                         .setAction(R.string.community_view_at_home, v -> {
-                            if (navigation.getMenu().findItem(R.id.tab_home).isEnabled()) returnToHome();
+                            if (host.navHome.isEnabled()) returnToHome();
                         }).show();
             } else {
                 Toast.makeText(this, R.string.community_role_check_failed, Toast.LENGTH_SHORT).show();
@@ -140,18 +138,20 @@ public class CommunityMainActivity extends AppCompatActivity {
 
     // 기록 탭 (김태희): 환자는 본인 기록, 보호자는 연결된 환자의 기록
     private void openRecord() {
+        if (isFinishing()) return;
         String uid = FirebaseAuth.getInstance().getUid();
         if (uid == null) {
             returnToHome();
             return;
         }
         userRepository.getLoginRole(uid).addOnCompleteListener(this, task -> {
-            if (isFinishing()) return;
+            if (isFinishing() || !host.navRecord.isEnabled()) return;
             String role = task.isSuccessful() ? task.getResult() : null;
             if (UserRepository.ROLE_PATIENT.equals(role)) {
                 startActivity(new Intent(this, DailyRecordActivity.class));
             } else if (UserRepository.ROLE_CAREGIVER.equals(role)) {
-                new CareLinkRepository().getMyCareLinks().addOnSuccessListener(links -> {
+                new CareLinkRepository().getMyCareLinks().addOnSuccessListener(this, links -> {
+                    if (isFinishing() || !host.navRecord.isEnabled()) return;
                     if (links.isEmpty()) {
                         Toast.makeText(this, "먼저 환자와 연결하세요.", Toast.LENGTH_SHORT).show();
                         return;
@@ -165,13 +165,12 @@ public class CommunityMainActivity extends AppCompatActivity {
         });
     }
 
-    // 저장 중에는 두 이동 탭을 잠그고, 이미 눌렀던 복약 탭의 늦은 응답도 무시합니다.
+    // 저장 중에는 다른 탭으로 이동하지 못하게 합니다.
     void setNavigationEnabled(boolean enabled) {
         if (!enabled) medicationRoleRequest = null;
-        BottomNavigationView navigation = findViewById(R.id.bottomNavigation);
-        navigation.getMenu().findItem(R.id.tab_home).setEnabled(enabled);
-        navigation.getMenu().findItem(R.id.tab_medication).setEnabled(enabled);
-        navigation.getMenu().findItem(R.id.tab_record).setEnabled(enabled);
+        host.navHome.setEnabled(enabled);
+        host.navMedication.setEnabled(enabled);
+        host.navRecord.setEnabled(enabled);
     }
 
     @Override

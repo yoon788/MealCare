@@ -64,10 +64,8 @@ public final class DailyMedicationDose {
 
     /** Room 일정과 Firestore 복약 기록에서 같은 시간대·서머타임 기준으로 복용 예정 시각을 구합니다. */
     @Nullable
-    public static Long scheduledMillis(String date, @Nullable String time, @Nullable String zone,
-                                @Nullable Integer offset, String displayZone) {
-        if (time == null || !TIME.matcher(time).matches() || offset == null || zone == null || displayZone == null
-                || TimeZone.getCanonicalID(zone) == null || TimeZone.getCanonicalID(displayZone) == null) return null;
+    public static Long scheduledMillis(String date, @Nullable String time, @Nullable String zone, @Nullable Integer offset, String displayZone) {
+        if (time == null || !TIME.matcher(time).matches() || offset == null || zone == null || displayZone == null || TimeZone.getCanonicalID(zone) == null || TimeZone.getCanonicalID(displayZone) == null) return null;
         try {
             // 식사 현지 시각을 먼저 절대 시각으로 바꿔 자정이나 서머타임을 넘어도 실제 분 단위로 더합니다.
             Date base = formatter("yyyy-MM-dd HH:mm", zone).parse(date + " " + time);
