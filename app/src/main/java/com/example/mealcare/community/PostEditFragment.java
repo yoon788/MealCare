@@ -51,14 +51,7 @@ public class PostEditFragment extends Fragment {
         binding.buttonBack.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
         binding.buttonSubmit.setOnClickListener(v -> submit(binding));
 
-        if (postId == null) {
-            binding.authorAccount.setText(R.string.community_view_only);
-            binding.authorNickname.setText(R.string.post_preview_author);
-            fillForm(binding, PostPreviewFragment.CATEGORY, getString(R.string.post_preview_title),
-                    getString(R.string.post_preview_body), null);
-        } else {
-            binding.authorAccount.setVisibility(View.GONE);
-        }
+        binding.authorAccount.setVisibility(View.GONE);
     }
 
     @Override
@@ -69,9 +62,6 @@ public class PostEditFragment extends Fragment {
             observeSave(binding);
             return;
         }
-        binding.editorStatus.setText(R.string.post_edit_status);
-        if (postId == null) return;
-
         CommunityMainActivity host = (CommunityMainActivity) requireActivity();
         setEditable(binding, false);
         binding.editorStatus.setText(R.string.post_detail_loading);
@@ -135,12 +125,6 @@ public class PostEditFragment extends Fragment {
         if (PostRepository.isBlankText(body)) {
             binding.bodyInput.setError(getString(R.string.post_enter_body));
             binding.bodyInput.requestFocus();
-            return;
-        }
-        // 디버그용 예시 카드는 문서 ID가 없으므로 실제 게시글에 쓰지 않습니다.
-        if (postId == null) {
-            Toast.makeText(requireContext(), R.string.community_view_only, Toast.LENGTH_SHORT).show();
-            getParentFragmentManager().popBackStack();
             return;
         }
         draft.pending = posts.updatePost(postId, draft.state.get(EditDraft.VERSION), selected, title, body);

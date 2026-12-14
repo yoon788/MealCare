@@ -13,7 +13,6 @@ import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.example.mealcare.BuildConfig;
 import com.example.mealcare.R;
 import com.example.mealcare.data.model.Post;
 import com.example.mealcare.data.model.PostCategory;
@@ -91,20 +90,16 @@ public class CommunityListFragment extends Fragment {
                 if (selectedCategory.getCode().equals(post.getCategory())) visible.add(post);
             }
         }
-        // 디버그에서는 실제 글 뒤에 예시 카드 한 장을 붙입니다. 로딩 중에도 열 수 있습니다.
-        boolean showPreview = BuildConfig.DEBUG
-                && (selectedCategory == null || selectedCategory == PostPreviewFragment.CATEGORY);
-        PostAdapter adapter = new PostAdapter(visible, showPreview);
-        binding.postList.setAdapter(adapter);
+        binding.postList.setAdapter(new PostAdapter(visible));
         binding.emptyPosts.setText(selectedCategory == null
                 ? R.string.community_no_posts : R.string.community_no_category_posts);
-        binding.emptyPosts.setVisibility(posts != null && adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
+        binding.emptyPosts.setVisibility(posts != null && visible.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    private void openDetail(Fragment detail) {
+    private void openDetail(String postId) {
         getParentFragmentManager().beginTransaction()
                 .setReorderingAllowed(true)
-                .replace(R.id.tabContent, detail)
+                .replace(R.id.tabContent, PostDetailFragment.forPost(postId))
                 .addToBackStack(null)
                 .commit();
     }
@@ -115,11 +110,9 @@ public class CommunityListFragment extends Fragment {
 
     private class PostAdapter extends RecyclerView.Adapter<PostViewHolder> {
         private final List<Post> posts;
-        private final boolean showPreview;
 
-        PostAdapter(List<Post> posts, boolean showPreview) {
+        PostAdapter(List<Post> posts) {
             this.posts = posts;
-            this.showPreview = showPreview;
         }
 
         @NonNull
@@ -131,14 +124,9 @@ public class CommunityListFragment extends Fragment {
 
         @Override
         public void onBindViewHolder(@NonNull PostViewHolder holder, int position) {
-            if (position == posts.size()) {
-                holder.bindPreview();
-                holder.itemView.setOnClickListener(v -> openDetail(new PostPreviewFragment()));
-                return;
-            }
             Post post = posts.get(position);
             // 선택한 글의 ID를 상세 화면에 전달하고, 뒤로 가면 목록이 복원됩니다.
-            holder.itemView.setOnClickListener(v -> openDetail(PostDetailFragment.forPost(post.getPostId())));
+            holder.itemView.setOnClickListener(v -> openDetail(post.getPostId()));
             Task<String> nickname = host().getNickname(post.getAuthorUid());
             if (nickname.isSuccessful()) {
                 holder.bind(post, nickname.getResult());
@@ -153,7 +141,7 @@ public class CommunityListFragment extends Fragment {
 
         @Override
         public int getItemCount() {
-            return posts.size() + (showPreview ? 1 : 0);
+            return posts.size();
         }
     }
 
@@ -164,16 +152,6 @@ public class CommunityListFragment extends Fragment {
         PostViewHolder(ItemPostBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
-        }
-
-        void bindPreview() {
-            boundPost = null;
-            binding.postCategory.setText(PostPreviewFragment.CATEGORY.getDisplayName());
-            binding.postTitle.setText(R.string.post_preview_title);
-            binding.postBody.setText(R.string.post_preview_body);
-            binding.postByline.setText(R.string.post_preview_author);
-            binding.postCommentCount.setText(itemView.getResources().getString(
-                    R.string.post_comment_count, PostPreviewFragment.COMMENT_COUNT));
         }
 
         void bind(Post post, String nickname) {

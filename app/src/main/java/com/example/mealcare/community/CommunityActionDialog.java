@@ -31,39 +31,30 @@ public class CommunityActionDialog extends DialogFragment {
     private static final String ORIGINAL_UPDATED_AT = "originalUpdatedAt";
     private DialogCommentEditBinding editBinding;
 
-    static CommunityActionDialog confirmDelete(int question) {
+    private static CommunityActionDialog confirmDelete(int question, String postId) {
         Bundle args = new Bundle();
         args.putInt(QUESTION, question);
+        args.putString(PostDetailFragment.ARG_POST_ID, postId);
         return withArguments(args);
     }
 
-    static CommunityActionDialog confirmPostDelete(@Nullable String postId) {
-        CommunityActionDialog dialog = confirmDelete(R.string.post_delete_question);
-        dialog.requireArguments().putString(PostDetailFragment.ARG_POST_ID, postId);
-        return dialog;
+    static CommunityActionDialog confirmPostDelete(String postId) {
+        return confirmDelete(R.string.post_delete_question, postId);
     }
 
     static CommunityActionDialog confirmCommentDelete(Comment comment) {
-        CommunityActionDialog dialog = confirmDelete(R.string.comment_delete_question);
-        Bundle args = dialog.requireArguments();
-        args.putString(PostDetailFragment.ARG_POST_ID, comment.getPostId());
-        args.putString(COMMENT_ID, comment.getCommentId());
+        CommunityActionDialog dialog = confirmDelete(R.string.comment_delete_question, comment.getPostId());
+        dialog.requireArguments().putString(COMMENT_ID, comment.getCommentId());
         return dialog;
-    }
-
-    static CommunityActionDialog editComment(@Nullable CharSequence body) {
-        Bundle args = new Bundle();
-        args.putString(BODY, body == null ? "" : body.toString());
-        return withArguments(args);
     }
 
     static CommunityActionDialog editComment(Comment comment) {
-        CommunityActionDialog dialog = editComment(comment.getBody());
-        Bundle args = dialog.requireArguments();
+        Bundle args = new Bundle();
+        args.putString(BODY, comment.getBody());
         args.putString(PostDetailFragment.ARG_POST_ID, comment.getPostId());
         args.putString(COMMENT_ID, comment.getCommentId());
         args.putParcelable(ORIGINAL_UPDATED_AT, comment.getUpdatedAt());
-        return dialog;
+        return withArguments(args);
     }
 
     private static CommunityActionDialog withArguments(Bundle args) {
@@ -83,16 +74,10 @@ public class CommunityActionDialog extends DialogFragment {
             if (args.containsKey(COMMENT_ID)) {
                 return builder.setPositiveButton(R.string.community_delete, null).create();
             }
-            if (args.getString(PostDetailFragment.ARG_POST_ID) != null) {
-                return builder.setPositiveButton(R.string.community_delete, (dialog, which) ->
-                        getParentFragmentManager().setFragmentResult(CONFIRM_POST_DELETE, args)).create();
-            }
-            return builder.setMessage(R.string.community_view_only)
-                    .setPositiveButton(R.string.community_delete, null)
-                    .create();
+            return builder.setPositiveButton(R.string.community_delete, (dialog, which) ->
+                    getParentFragmentManager().setFragmentResult(CONFIRM_POST_DELETE, args)).create();
         }
 
-        if (!args.containsKey(COMMENT_ID)) builder.setMessage(R.string.community_view_only);
         editBinding = DialogCommentEditBinding.inflate(getLayoutInflater());
         editBinding.editCommentBody.setText(args.getString(BODY));
         editBinding.editCommentBody.setSelection(editBinding.editCommentBody.length());
@@ -122,11 +107,6 @@ public class CommunityActionDialog extends DialogFragment {
                 if (CommentRepository.isBlankBody(text)) {
                     editBinding.editCommentBody.setError(getString(R.string.comment_input_hint));
                     editBinding.editCommentBody.requestFocus();
-                    return;
-                }
-                if (commentId == null) {
-                    Toast.makeText(requireContext(), R.string.community_view_only, Toast.LENGTH_SHORT).show();
-                    dismiss();
                     return;
                 }
                 Timestamp version = BundleCompat.getParcelable(args, ORIGINAL_UPDATED_AT, Timestamp.class);
