@@ -21,7 +21,7 @@
             android:layout_weight="1"
             android:textColor="@color/mc_text"
             android:textStyle="bold"
-            tools:text="테스트 작성자" />
+            tools:text="@string/community_author" />
 
         <Button
             android:id="@+id/commentMenu"

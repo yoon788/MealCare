@@ -78,9 +78,8 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="18dp"
             android:layout_marginTop="8dp"
-            android:id="@+id/commentComposeLabel"
             android:labelFor="@id/commentInput"
-            android:text="@string/comment_compose_preview"
+            android:text="@string/comment_compose"
             android:textColor="@color/mc_text"
             android:textSize="13sp"
             android:textStyle="bold" />

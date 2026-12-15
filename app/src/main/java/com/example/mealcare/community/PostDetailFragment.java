@@ -76,8 +76,7 @@ public class PostDetailFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
         Screen16PostDetailsBinding binding = Screen16PostDetailsBinding.bind(view);
         binding.buttonBack.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
-        Bundle args = getArguments();
-        String postId = args == null ? null : args.getString(ARG_POST_ID);
+        String postId = requireArguments().getString(ARG_POST_ID);
         binding.commentSubmit.setOnClickListener(v -> {
             String body = binding.commentInput.getText().toString().trim();
             if (CommentRepository.isBlankBody(body)) {
@@ -85,16 +84,11 @@ public class PostDetailFragment extends Fragment {
                 binding.commentInput.requestFocus();
                 return;
             }
-            // 디버그 예시 카드에는 실제 게시글 ID가 없습니다.
-            if (postId == null) {
-                Toast.makeText(requireContext(), R.string.community_view_only, Toast.LENGTH_SHORT).show();
-                return;
-            }
             if (commentDraft.pending != null || waitForDelete.isEnabled()) return;
             commentDraft.pending = commentRepository.createComment(commentDraft.idFor(body), postId, body);
             observeCommentSave(binding, postId);
         });
-        showContent(binding);
+        observePost(binding, postId);
     }
 
     @Override
@@ -105,11 +99,9 @@ public class PostDetailFragment extends Fragment {
         super.onDestroyView();
     }
 
-    void showContent(Screen16PostDetailsBinding binding) {
-        String postId = requireArguments().getString(ARG_POST_ID);
+    private void observePost(Screen16PostDetailsBinding binding, String postId) {
         DeleteRequest request = new ViewModelProvider(this).get(DeleteRequest.class);
         commentDraft = new ViewModelProvider(this).get(CommentDraft.class);
-        binding.commentComposeLabel.setText(R.string.comment_compose);
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), waitForComment);
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), waitForDelete);
         getChildFragmentManager().setFragmentResultListener(CommunityActionDialog.CONFIRM_POST_DELETE,
@@ -377,7 +369,7 @@ public class PostDetailFragment extends Fragment {
         });
     }
 
-    void showPostMenu(Screen16PostDetailsBinding binding, @Nullable String postId) {
+    private void showPostMenu(Screen16PostDetailsBinding binding, String postId) {
         binding.postMenu.setVisibility(View.VISIBLE);
         binding.postMenu.setOnClickListener(v -> openMenu(v, () -> {
             Bundle args = new Bundle();
@@ -391,7 +383,7 @@ public class PostDetailFragment extends Fragment {
     }
 
     // 같은 메뉴를 쓰되 글은 수정 화면으로, 댓글은 수정 대화상자로 이동합니다.
-    void openMenu(View anchor, Runnable edit, CommunityActionDialog deleteDialog) {
+    private void openMenu(View anchor, Runnable edit, CommunityActionDialog deleteDialog) {
         PopupMenu menu = new PopupMenu(requireContext(), anchor);
         menu.inflate(R.menu.community_edit_delete);
         menu.setOnMenuItemClickListener(item -> {
