@@ -32,10 +32,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 public class MedicationSetupActivity extends AppCompatActivity {
 
@@ -321,10 +319,6 @@ public class MedicationSetupActivity extends AppCompatActivity {
         entry.setDaysOfWeek(everyDay());
         entry.setLocalTime(time);
 
-        Map<String, Object> reminder = new HashMap<>();
-        reminder.put("enabled", false);
-        reminder.put("offsetMinutes", 0);
-
         MealPlan m = new MealPlan();
         m.setMealPlanId(mealPlanId);
         m.setPatientUid(getUid());
@@ -333,7 +327,7 @@ public class MedicationSetupActivity extends AppCompatActivity {
         m.setWeeklySchedule(Collections.singletonList(entry));
         m.setTimeZone(TIME_ZONE);
         m.setStartDate(today());
-        m.setReminderSettings(reminder);
+        m.configureReminder(true, 0);   // 팀 모델 형식(alarmEnabled): 식사 시각에 알림
         m.setStatus("active");
         m.setVersion(1);
         Timestamp now = Timestamp.now();

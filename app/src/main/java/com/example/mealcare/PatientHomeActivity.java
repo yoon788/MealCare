@@ -618,6 +618,9 @@ public class PatientHomeActivity extends AppCompatActivity {
         meals.getPlan(mealPlanId)
                 .onSuccessTask(plan -> {
                     for (MealScheduleEntry e : plan.getWeeklySchedule()) e.setLocalTime(time);
+                    // 예전에 만든 식사 계획은 알림 설정이 "enabled" 키라서 팀 모델 형식으로 바꿔 저장
+                    Map<String, Object> r = plan.getReminderSettings();
+                    if (r == null || !(r.get("alarmEnabled") instanceof Boolean)) plan.configureReminder(true, 0);
                     return meals.updatePlan(plan);
                 })
                 .addOnSuccessListener(v -> {
